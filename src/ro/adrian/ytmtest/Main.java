@@ -59,7 +59,12 @@ public class Main extends Activity {
         query.setHint("Cautare (ex. Coldplay Yellow)");
         query.setText("Coldplay Yellow");
         root.addView(query);
-        LinearLayout r1 = row(root), r2 = row(root), r3 = row(root);
+        LinearLayout r0 = row(root), r1 = row(root), r2 = row(root), r3 = row(root);
+        // 0.2 (test 0b): YouTube Music refused the MediaBrowser connection; its media session through notification access
+        btn(r0, "A Acces notif.", v -> startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
+        btn(r0, "B Sesiune YTM", v -> session());
+        btn(r0, "C Link", v -> link());
+        btn(r0, "D playFromUri", v -> fromUri());
         btn(r1, "1 Conecteaza", v -> connect());
         btn(r1, "2 Radacina", v -> browseRoot());
         btn(r1, "3 Cauta", v -> search());
@@ -77,7 +82,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.2, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -108,6 +113,60 @@ public class Main extends Activity {
     boolean ok() {
         if (controller == null) { w("! intai Conecteaza (fara controller)"); return false; }
         return true;
+    }
+
+    static final String DEFAULT_ID = "yKNxeF4KMsY";   // Coldplay - Yellow
+
+    /** The YouTube Music session from the active ones (needs notification access); becomes the controller. */
+    void session() {
+        try {
+            android.media.session.MediaSessionManager sm = (android.media.session.MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+            List<MediaController> l = sm.getActiveSessions(new ComponentName(this, Listener.class));
+            w("sesiuni active: " + l.size());
+            MediaController y = null;
+            for (MediaController c : l) {
+                w("  " + c.getPackageName() + "  " + st(c.getPlaybackState()));
+                if (YTM.equals(c.getPackageName()) && y == null) y = c;
+            }
+            if (y == null) { w("! YouTube Music nu are sesiune activa: porneste o melodie in YouTube Music si apasa din nou"); return; }
+            controller = y;
+            controller.registerCallback(new MediaController.Callback() {
+                @Override public void onPlaybackStateChanged(PlaybackState s) { w("stare: " + st(s)); }
+                @Override public void onMetadataChanged(MediaMetadata m) { w("melodie: " + meta(m)); }
+            }, ui);
+            w("SESIUNE YTM gasita. Acum merg Pauza / Play / Urmatoarea / 4 Play cautare / D playFromUri");
+            state();
+        } catch (SecurityException e) {
+            w("! fara acces la notificari: apasa A, porneste YTM test, apoi B (" + e.getMessage() + ")");
+        } catch (Exception e) { w("! sesiuni: " + e); }
+    }
+
+    String videoId() {
+        String t = query.getText().toString().trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").matcher(t);
+        if (m.find()) return m.group(1);
+        if (t.matches("[A-Za-z0-9_-]{11}")) return t;
+        return DEFAULT_ID;
+    }
+
+    /** Opens music.youtube.com/watch?v=ID in YouTube Music (the id in the box, else Coldplay - Yellow). */
+    void link() {
+        String u = "https://music.youtube.com/watch?v=" + videoId();
+        w("link: " + u);
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u));
+            i.setPackage(YTM);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            w("link trimis catre YouTube Music (vezi daca porneste melodia)");
+        } catch (Exception e) { w("! link: " + e); }
+    }
+
+    void fromUri() {
+        if (!ok()) return;
+        String u = "https://music.youtube.com/watch?v=" + videoId();
+        w("playFromUri: " + u);
+        controller.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle());
     }
 
     void connect() {
@@ -231,6 +290,8 @@ public class Main extends Activity {
         if ((acts & PlaybackState.ACTION_PLAY_FROM_MEDIA_ID) != 0) a += " fromMediaId";
         if ((acts & PlaybackState.ACTION_SKIP_TO_NEXT) != 0) a += " next";
         if ((acts & PlaybackState.ACTION_PAUSE) != 0) a += " pause";
+        if ((acts & PlaybackState.ACTION_PLAY_FROM_URI) != 0) a += " fromUri";
+        if ((acts & PlaybackState.ACTION_SEEK_TO) != 0) a += " seek";
         return "state=" + s.getState() + (s.getErrorMessage() != null ? " eroare=\"" + s.getErrorMessage() + "\"" : "") + " actiuni:" + a;
     }
 
