@@ -47,6 +47,13 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
     as YouTube Music moved (not every 600 ms). The car's "jump" uses this now.
     0.7.1: 0.7 waited for the target's queue id, which changes as the queue moves, and skipped to the end of the queue;
     now exactly (target - current) "next"s, stopping early on the target's title.
+- **0.8** (the passenger's screen, with av_muzica 0.5.0): settings kept on the phone only - two playlists ("Noi",
+  "Leila", by link) and the family's names for WhatsApp. Pairing: the car's app introduces itself with a token; the
+  first time, this phone asks to accept it (the same 4-digit code shows on both screens) and sends nothing before that;
+  "Uita masinile" forgets the accepted cars. The phone no longer dials (only the car calls). New commands: open / play a
+  playlist or one of its songs (`watch?v=ID&list=PL`, any direction), search (YouTube Music's internal search, songs) and
+  play a result. The state also carries the playlists, the open one, the search results and the family's last WhatsApp
+  messages (read from notifications, kept in memory only).
   - **K Direct #N**: item #N's video id from the internal search (title + artist), then `playFromUri`: the time it
     takes and how many of the old queue's next 10 songs stay.
 

@@ -87,6 +87,15 @@ public class Main extends Activity {
         carField.setSingleLine(true);
         rs.addView(carField, new LinearLayout.LayoutParams(0, -2, 1f));
         btn(rs, "Conectare masina (pornit / oprit)", new View.OnClickListener() { public void onClick(View v) { carToggle(); } });
+        // 0.8: the passenger's screen - two playlists and the family's names (WhatsApp), kept on this phone only
+        android.content.SharedPreferences pr = prefs();
+        LinearLayout rp = row(root);
+        plNoiField = field(rp, "Playlist Noi (link)", pr.getString("plNoi", ""));
+        plLeilaField = field(rp, "Playlist Leila (link)", pr.getString("plLeila", ""));
+        LinearLayout rf = row(root);
+        familyField = field(rf, "Familie WhatsApp: nume, cu virgula", pr.getString("family", ""));
+        btn(rf, "Salveaza", new View.OnClickListener() { public void onClick(View v) { saveSettings(); } });
+        btn(rf, "Uita masinile", new View.OnClickListener() { public void onClick(View v) { prefs().edit().remove("cars").apply(); w("SETARI: masinile uitate (la urmatoarea legatura se cere din nou confirmarea)"); } });
         LinearLayout r4 = row(root);
         btn(r4, "E Coada", new View.OnClickListener() { public void onClick(View v) { queue(); } });
         btn(r4, "F Playlist", new View.OnClickListener() { public void onClick(View v) { playlist(); } });
@@ -121,7 +130,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.7.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.8, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -786,7 +795,7 @@ public class Main extends Activity {
         carLastErr = "";
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         w("MASINA: pornit. Adresele telefonului: " + ips() + ". Lasa YTM test deschis.");
-        new Thread(new Runnable() { public void run() { carLoop(); } }).start();
+        // 0.8: only the car calls (its app has the internet through mgu-uplink); the phone no longer dials
         new Thread(new Runnable() { public void run() { carAccept(); } }).start();
     }
 
@@ -956,26 +965,50 @@ public class Main extends Activity {
     void carSession(java.net.Socket s, String how) throws Exception {
         String host = s.getInetAddress().getHostAddress();
         s.setTcpNoDelay(true);
+        final java.io.OutputStream o = s.getOutputStream();
+        final java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), "UTF-8"));
+        // 0.8: pairing. The car's first line: {"auth":{"car","token","name"}}. A token not seen before has to be accepted on
+        // this phone (the same 4-digit code shows on both screens); until then no state goes out and no command runs.
+        s.setSoTimeout(10000);
+        String first = in.readLine();
+        org.json.JSONObject a = first == null ? null : new org.json.JSONObject(first).optJSONObject("auth");
+        if (a == null) { w("MASINA: " + host + " nu s-a prezentat (fara auth), inchid"); return; }
+        String car = a.optString("car"), tok = a.optString("token"), name = a.optString("name", "masina");
+        if (!car.matches("[A-Za-z0-9_-]{1,40}") || !tok.matches("[0-9a-f]{32,64}")) { w("MASINA: " + host + " auth gresit, inchid"); return; }
+        String code = pairCode(tok);
+        java.util.Set<String> known = prefs().getStringSet("cars", new java.util.HashSet<String>());
+        if (!known.contains(car + ":" + tok)) {
+            carSend(o, new org.json.JSONObject().put("pair", new org.json.JSONObject().put("st", "wait").put("code", code)));
+            w("MASINA: " + name + " (" + host + ") cere legatura, codul " + code + ": confirma pe ecran");
+            s.setSoTimeout(0);
+            if (!askPair(name, code)) {
+                carSend(o, new org.json.JSONObject().put("pair", new org.json.JSONObject().put("st", "no")));
+                w("MASINA: legatura refuzata");
+                return;
+            }
+            java.util.HashSet<String> k2 = new java.util.HashSet<>(prefs().getStringSet("cars", new java.util.HashSet<String>()));
+            k2.add(car + ":" + tok);
+            prefs().edit().putStringSet("cars", k2).apply();
+            w("MASINA: " + name + " acceptata (codul " + code + ")");
+        }
+        s.setSoTimeout(0);
+        carSend(o, new org.json.JSONObject().put("pair", new org.json.JSONObject().put("st", "ok")));
         java.net.Socket old = carSock;
         carSock = s;
         if (old != null && old != s) try { old.close(); } catch (Exception e) { }
         carLastErr = "";
         w("MASINA: " + how + " " + host + ":" + s.getPort());
         try {
-            final java.io.OutputStream o = s.getOutputStream();
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.7.1"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.8"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
-            // the car's commands: the same as the 0.4 server's /cmd
             new Thread(new Runnable() { public void run() {
                 try {
-                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(fs.getInputStream(), "UTF-8"));
                     String line;
                     while ((line = in.readLine()) != null) {
                         org.json.JSONObject c = new org.json.JSONObject(line);
-                        int n = c.optInt("n", -1);
-                        org.json.JSONObject r = new org.json.JSONObject(route("/cmd?do=" + c.optString("cmd") + (n >= 0 ? "&n=" + n : "")));
+                        org.json.JSONObject r = carCmd(c);
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
                         carSend(o, new org.json.JSONObject().put("done", done));
@@ -986,7 +1019,7 @@ public class Main extends Activity {
             String last = "";
             long sent = 0;
             while (carOn && !s.isClosed() && carSock == s) {
-                String st = route("/state");
+                String st = carState().toString();
                 long now = System.currentTimeMillis();
                 if (!st.equals(last) || now - sent > 4000) {
                     carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
@@ -998,6 +1031,246 @@ public class Main extends Activity {
         } finally {
             if (carSock == s) carSock = null;
         }
+    }
+
+    /* ---------------- 0.8: the passenger's screen ---------------- */
+    EditText plNoiField, plLeilaField, familyField;
+
+    android.content.SharedPreferences prefs() { return getSharedPreferences("ytm", MODE_PRIVATE); }
+
+    EditText field(LinearLayout r, String hint, String val) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setText(val);
+        r.addView(e, new LinearLayout.LayoutParams(0, -2, 1f));
+        return e;
+    }
+
+    static String listIdOf(String t) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("list=([A-Za-z0-9_-]+)").matcher(t == null ? "" : t);
+        if (m.find()) return m.group(1);
+        return t != null && t.trim().matches("[A-Za-z0-9_-]{12,}") ? t.trim() : null;
+    }
+
+    void saveSettings() {
+        String a = plNoiField.getText().toString().trim(), b = plLeilaField.getText().toString().trim();
+        if (!a.isEmpty() && listIdOf(a) == null) { w("! SETARI: linkul Noi nu are list=..."); return; }
+        if (!b.isEmpty() && listIdOf(b) == null) { w("! SETARI: linkul Leila nu are list=..."); return; }
+        prefs().edit().putString("plNoi", a).putString("plLeila", b).putString("family", familyField.getText().toString().trim()).apply();
+        synchronized (pls) { pls.clear(); }
+        w("SETARI salvate: Noi " + (a.isEmpty() ? "-" : listIdOf(a)) + ", Leila " + (b.isEmpty() ? "-" : listIdOf(b)) + ", familie: " + familyField.getText().toString().trim());
+    }
+
+    /** The 4 digits both screens show while pairing: the first 4 bytes of sha256(token), mod 10000 (av_muzica does the same). */
+    static String pairCode(String tok) throws Exception {
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(tok.getBytes("UTF-8"));
+        long v = ((h[0] & 0xffL) << 24) | ((h[1] & 0xffL) << 16) | ((h[2] & 0xffL) << 8) | (h[3] & 0xffL);
+        return String.format(Locale.ROOT, "%04d", v % 10000);
+    }
+
+    /** Asks on this screen whether to accept the car; false after 60 s without an answer. */
+    boolean askPair(final String name, final String code) throws InterruptedException {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicBoolean yes = new java.util.concurrent.atomic.AtomicBoolean(false);
+        ui.post(new Runnable() { public void run() {
+            try {
+                new android.app.AlertDialog.Builder(Main.this)
+                    .setTitle("Legatura cu masina")
+                    .setMessage(name + " cere legatura.\n\nCodul: " + code + "\n\nAcelasi cod apare pe ecranul masinii? Accepti?")
+                    .setPositiveButton("Accept", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int i) { yes.set(true); done.countDown(); } })
+                    .setNegativeButton("Refuz", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int i) { done.countDown(); } })
+                    .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() { public void onCancel(android.content.DialogInterface d) { done.countDown(); } })
+                    .show();
+            } catch (Exception e) { w("! confirmarea: " + e); done.countDown(); }
+        } });
+        done.await(60, java.util.concurrent.TimeUnit.SECONDS);
+        return yes.get();
+    }
+
+    /** A loaded playlist: key, list id, name, items {videoId, title, artist}. */
+    static class Pl { String k, id, name, err; boolean busy; final List<String[]> items = new ArrayList<>(); }
+    final java.util.HashMap<String, Pl> pls = new java.util.HashMap<>();
+    volatile String plOpen = null;                 // the one the car shows
+    final List<String[]> res = new ArrayList<>();  // search results {videoId, title, artist}
+    volatile String resQ = "", resErr = null;
+    volatile boolean resBusy = false;
+
+    String plLink(String k) { return prefs().getString("noi".equals(k) ? "plNoi" : "plLeila", ""); }
+    String plName(String k) { return "noi".equals(k) ? "Noi" : "Leila"; }
+
+    /** The playlist's songs, read once through YouTube Music's internal interface (as F does). */
+    Pl plLoad(String k) throws Exception {
+        String id = listIdOf(plLink(k));
+        if (id == null) throw new Exception("playlist-ul " + plName(k) + " nu e setat pe telefon");
+        Pl p;
+        for (int t = 0; t < 150; t++) {   // another thread is reading it: wait for it (at most 15 s)
+            synchronized (pls) { p = pls.get(k); }
+            if (p == null || !p.busy || !id.equals(p.id)) break;
+            Thread.sleep(100);
+        }
+        synchronized (pls) {
+            p = pls.get(k);
+            if (p != null && id.equals(p.id) && (p.busy || !p.items.isEmpty())) return p;
+            p = new Pl(); p.k = k; p.id = id; p.name = plName(k); p.busy = true;
+            pls.put(k, p);
+        }
+        try {
+            org.json.JSONObject b = ctx();
+            b.put("playlistId", id);
+            List<String[]> got = new ArrayList<>();
+            collectPanel(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())), got);
+            synchronized (pls) { p.items.addAll(got); p.err = got.isEmpty() ? "playlist gol sau privat" : null; }
+            w("PLAYLIST " + p.name + ": " + got.size() + " melodii");
+        } catch (Exception e) { p.err = e.getMessage(); w("! PLAYLIST " + p.name + ": " + e); }
+        finally { p.busy = false; }
+        return p;
+    }
+
+    void collectPanel(Object o, List<String[]> out) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            org.json.JSONObject r = j.optJSONObject("playlistPanelVideoRenderer");
+            if (r != null) {
+                String id = r.optString("videoId");
+                if (!id.isEmpty() && out.size() < 200) {
+                    for (String[] x : out) if (x[0].equals(id)) return;
+                    out.add(new String[] { id, runs(r.optJSONObject("title")), runs(r.optJSONObject("shortBylineText")) });
+                }
+                return;
+            }
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) collectPanel(j.get(k.next()), out);
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) collectPanel(a.get(i), out);
+        }
+    }
+
+    void collectSearch(Object o, List<String[]> out) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            org.json.JSONObject r = j.optJSONObject("musicResponsiveListItemRenderer");
+            if (r != null) {
+                String id = r.has("playlistItemData") ? firstKey(r.opt("playlistItemData"), "videoId") : null;
+                if (id == null) id = firstKey(r.opt("overlay"), "videoId");
+                org.json.JSONArray fc = r.optJSONArray("flexColumns");
+                String t = "", a = "";
+                if (fc != null && fc.length() > 0) t = runs(fc.getJSONObject(0).optJSONObject("musicResponsiveListItemFlexColumnRenderer").optJSONObject("text"));
+                if (fc != null && fc.length() > 1) a = runs(fc.getJSONObject(1).optJSONObject("musicResponsiveListItemFlexColumnRenderer").optJSONObject("text"));
+                int dot = a.indexOf(" • ");
+                if (dot > 0) a = a.substring(0, dot);
+                if (id != null && out.size() < 20) {
+                    for (String[] x : out) if (x[0].equals(id)) return;
+                    out.add(new String[] { id, t, a });
+                }
+                return;
+            }
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) collectSearch(j.get(k.next()), out);
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) collectSearch(a.get(i), out);
+        }
+    }
+
+    /** Starts a song in YouTube Music: playFromUri on its session, else a link (YouTube Music not running yet). */
+    String playUri(String u) {
+        MediaController y = ytm();
+        w("MASINA: porneste " + u);
+        if (y != null) { y.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle()); return null; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u));
+            i.setPackage(YTM);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return null;
+        } catch (Exception e) { return "YouTube Music nu porneste: " + e.getMessage(); }
+    }
+
+    org.json.JSONObject err(String m) throws org.json.JSONException { return new org.json.JSONObject().put("ok", m == null).put("err", m); }
+
+    /** A command from the car. The 0.4 ones (pause, play, next, jump) go through route(). */
+    org.json.JSONObject carCmd(org.json.JSONObject c) throws Exception {
+        String what = c.optString("cmd");
+        final String k = c.optString("k");
+        int i = c.optInt("i", -1);
+        if ("open".equals(what) || "list".equals(what) || "plplay".equals(what)) {
+            if (!"noi".equals(k) && !"leila".equals(k)) return err("playlist necunoscut");
+            plOpen = k;
+            if ("open".equals(what)) {
+                new Thread(new Runnable() { public void run() { try { plLoad(k); } catch (Exception e) { } } }).start();
+                return err(null);
+            }
+            Pl p = plLoad(k);
+            if (p.items.isEmpty()) return err(p.err != null ? p.err : "playlist gol");
+            int at = "list".equals(what) ? 0 : i;
+            if (at < 0 || at >= p.items.size()) return err("melodia nu e in playlist");
+            w("MASINA: " + p.name + " #" + (at + 1) + " " + p.items.get(at)[1]);
+            return err(playUri("https://music.youtube.com/watch?v=" + p.items.get(at)[0] + "&list=" + p.id));
+        }
+        if ("search".equals(what)) {
+            final String q = c.optString("q").trim();
+            if (q.isEmpty() || q.length() > 80) return err("cautare goala");
+            resQ = q; resBusy = true; resErr = null;
+            synchronized (res) { res.clear(); }
+            new Thread(new Runnable() { public void run() {
+                try {
+                    org.json.JSONObject b = ctx();
+                    b.put("query", q);
+                    b.put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA==");
+                    List<String[]> got = new ArrayList<>();
+                    collectSearch(new org.json.JSONObject(http("POST", INNER + "search?prettyPrint=false", b.toString())), got);
+                    synchronized (res) { if (q.equals(resQ)) { res.clear(); res.addAll(got); } }
+                    if (got.isEmpty()) resErr = "nimic gasit";
+                    w("MASINA: cautare \"" + q + "\": " + got.size());
+                } catch (Exception e) { resErr = e.getMessage(); w("! cautare: " + e); }
+                resBusy = false;
+            } }).start();
+            return err(null);
+        }
+        if ("resplay".equals(what)) {
+            String[] it;
+            synchronized (res) { if (i < 0 || i >= res.size()) return err("rezultatul nu mai e"); it = res.get(i); }
+            w("MASINA: din cautare " + it[1] + " / " + it[2]);
+            return err(playUri("https://music.youtube.com/watch?v=" + it[0]));
+        }
+        int n = c.optInt("n", -1);
+        return new org.json.JSONObject(route("/cmd?do=" + what + (n >= 0 ? "&n=" + n : "")));
+    }
+
+    /** /state plus the playlists, the open one, the search and the family's messages. */
+    org.json.JSONObject carState() throws Exception {
+        org.json.JSONObject st = new org.json.JSONObject(route("/state"));
+        org.json.JSONArray lists = new org.json.JSONArray();
+        for (String k : new String[] { "noi", "leila" }) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)));
+        st.put("lists", lists);
+        String ok = plOpen;
+        if (ok != null) {
+            Pl p;
+            synchronized (pls) { p = pls.get(ok); }
+            org.json.JSONObject pv = new org.json.JSONObject().put("k", ok).put("name", plName(ok));
+            if (p != null) {
+                org.json.JSONArray it = new org.json.JSONArray();
+                synchronized (pls) { for (String[] x : p.items) it.put(new org.json.JSONArray().put(x[1]).put(x[2])); }
+                pv.put("items", it).put("busy", p.busy);
+                if (p.err != null) pv.put("err", p.err);
+            } else pv.put("busy", true);
+            st.put("pl", pv);
+        }
+        if (!resQ.isEmpty()) {
+            org.json.JSONArray it = new org.json.JSONArray();
+            synchronized (res) { for (String[] x : res) it.put(new org.json.JSONArray().put(x[1]).put(x[2])); }
+            org.json.JSONObject rv = new org.json.JSONObject().put("q", resQ).put("items", it).put("busy", resBusy);
+            if (resErr != null) rv.put("err", resErr);
+            st.put("res", rv);
+        }
+        org.json.JSONArray msgs = new org.json.JSONArray();
+        synchronized (Listener.MSGS) {
+            for (String[] m : Listener.MSGS) if (Listener.family(this, m[0])) msgs.put(new org.json.JSONObject().put("f", m[0]).put("t", m[1]).put("at", Long.parseLong(m[2])));
+        }
+        st.put("msgs", msgs);
+        return st;
     }
 
     /* ---------------- 0.4: "Server masina" - the car asks, the phone answers (port 8765) ---------------- */
@@ -1097,9 +1370,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.7\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.8\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.7");
+            r.put("v", "0.8");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
