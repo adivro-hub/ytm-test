@@ -130,7 +130,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.8, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.9, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -1000,7 +1000,7 @@ public class Main extends Activity {
         w("MASINA: " + how + " " + host + ":" + s.getPort());
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.8"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.9"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -1008,6 +1008,7 @@ public class Main extends Activity {
                     String line;
                     while ((line = in.readLine()) != null) {
                         org.json.JSONObject c = new org.json.JSONObject(line);
+                        if ("art".equals(c.optString("cmd"))) { artServe(o, c.optJSONArray("keys")); continue; }
                         org.json.JSONObject r = carCmd(c);
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
@@ -1136,6 +1137,7 @@ public class Main extends Activity {
                 if (!id.isEmpty() && out.size() < 200) {
                     for (String[] x : out) if (x[0].equals(id)) return;
                     out.add(new String[] { id, runs(r.optJSONObject("title")), runs(r.optJSONObject("shortBylineText")) });
+                    artSource(id, null, firstKey(r.opt("thumbnail"), "url"));
                 }
                 return;
             }
@@ -1163,6 +1165,7 @@ public class Main extends Activity {
                 if (id != null && out.size() < 20) {
                     for (String[] x : out) if (x[0].equals(id)) return;
                     out.add(new String[] { id, t, a });
+                    artSource(id, null, firstKey(r.opt("thumbnail"), "url"));
                 }
                 return;
             }
@@ -1239,6 +1242,90 @@ public class Main extends Activity {
         return new org.json.JSONObject(route("/cmd?do=" + what + (n >= 0 ? "&n=" + n : "")));
     }
 
+    /* ---------------- 0.9: covers for the car: 40 x 40 RGB, base64, sent when the car asks ---------------- */
+    // the car's renderer takes no pixel images, so the car draws the cover from these few pixels (and blurs the current one)
+    static final int ART = 40;
+    static <V> java.util.Map<String, V> lru(final int max) {
+        return java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, V>(16, 0.75f, true) {
+            protected boolean removeEldestEntry(java.util.Map.Entry<String, V> e) { return size() > max; }
+        });
+    }
+    final java.util.Map<String, android.graphics.Bitmap> artBmp = lru(40);
+    final java.util.Map<String, String> artUrl = lru(800);
+    final java.util.Map<String, String> artPx = lru(300);
+    final java.util.concurrent.ExecutorService artExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** A key the car accepts: a video id as it is, anything else hashed. */
+    static String artKey(String id) {
+        if (id == null) return "";
+        if (id.matches("[A-Za-z0-9_-]{1,64}")) return id;
+        return "h" + Integer.toHexString(id.hashCode());
+    }
+    /** Where a cover comes from: a bitmap (the media session) or an address (YouTube Music's lists, the search). */
+    void artSource(String id, android.graphics.Bitmap b, String url) {
+        String k = artKey(id);
+        if (k.isEmpty() || artPx.containsKey(k)) return;
+        if (b != null) artBmp.put(k, b);
+        if (url != null && url.startsWith("http")) artUrl.put(k, url);
+    }
+    byte[] httpBytes(String url) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(10000);
+        if (c.getResponseCode() >= 400) throw new Exception("HTTP " + c.getResponseCode());
+        java.io.InputStream in = c.getInputStream();
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); if (o.size() > 4 << 20) throw new Exception("imagine prea mare"); }
+        return o.toByteArray();
+    }
+    /** The cover of key k as ART x ART RGB in base64 (cut square in the middle), or null. */
+    String artPixels(String k) throws Exception {
+        String p = artPx.get(k);
+        if (p != null) return p;
+        android.graphics.Bitmap b = artBmp.get(k);
+        if (b == null) {
+            String u = artUrl.get(k);
+            if (u == null) return null;
+            byte[] d = httpBytes(u);
+            b = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length);
+            if (b == null) throw new Exception("imagine necitita");
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26 && b.getConfig() == android.graphics.Bitmap.Config.HARDWARE) b = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+        int w = b.getWidth(), h = b.getHeight(), s = Math.min(w, h);
+        android.graphics.Bitmap c = android.graphics.Bitmap.createBitmap(b, (w - s) / 2, (h - s) / 2, s, s);
+        if (s > 4 * ART) c = android.graphics.Bitmap.createScaledBitmap(c, 4 * ART, 4 * ART, true);   // in two steps: smoother
+        c = android.graphics.Bitmap.createScaledBitmap(c, ART, ART, true);
+        int[] px = new int[ART * ART];
+        c.getPixels(px, 0, ART, 0, 0, ART, ART);
+        byte[] o = new byte[ART * ART * 3];
+        for (int i = 0; i < px.length; i++) { o[i * 3] = (byte) (px[i] >> 16); o[i * 3 + 1] = (byte) (px[i] >> 8); o[i * 3 + 2] = (byte) px[i]; }
+        p = android.util.Base64.encodeToString(o, android.util.Base64.NO_WRAP);
+        artPx.put(k, p);
+        artBmp.remove(k);
+        return p;
+    }
+    /** {"cmd":"art","keys":[...]}: one line per key, {"art":{"k","px"}} or {"art":{"k","err"}}, one cover at a time. */
+    void artServe(final java.io.OutputStream o, final org.json.JSONArray keys) {
+        if (keys == null) return;
+        artExec.execute(new Runnable() { public void run() {
+            for (int i = 0; i < Math.min(12, keys.length()); i++) {
+                String k = keys.optString(i);
+                if (!k.matches("[A-Za-z0-9_-]{1,64}")) continue;
+                org.json.JSONObject a = new org.json.JSONObject();
+                try {
+                    a.put("k", k);
+                    String px = artPixels(k);
+                    if (px != null) a.put("px", px); else a.put("err", "fara coperta");
+                } catch (Exception e) {
+                    try { a.put("err", String.valueOf(e.getMessage())); } catch (Exception e2) { }
+                }
+                try { carSend(o, new org.json.JSONObject().put("art", a)); } catch (Exception e) { return; }
+            }
+        } });
+    }
+
     /** /state plus the playlists, the open one, the search and the family's messages. */
     org.json.JSONObject carState() throws Exception {
         org.json.JSONObject st = new org.json.JSONObject(route("/state"));
@@ -1252,7 +1339,7 @@ public class Main extends Activity {
             org.json.JSONObject pv = new org.json.JSONObject().put("k", ok).put("name", plName(ok));
             if (p != null) {
                 org.json.JSONArray it = new org.json.JSONArray();
-                synchronized (pls) { for (String[] x : p.items) it.put(new org.json.JSONArray().put(x[1]).put(x[2])); }
+                synchronized (pls) { for (String[] x : p.items) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0]))); }
                 pv.put("items", it).put("busy", p.busy);
                 if (p.err != null) pv.put("err", p.err);
             } else pv.put("busy", true);
@@ -1260,7 +1347,7 @@ public class Main extends Activity {
         }
         if (!resQ.isEmpty()) {
             org.json.JSONArray it = new org.json.JSONArray();
-            synchronized (res) { for (String[] x : res) it.put(new org.json.JSONArray().put(x[1]).put(x[2])); }
+            synchronized (res) { for (String[] x : res) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0]))); }
             org.json.JSONObject rv = new org.json.JSONObject().put("q", resQ).put("items", it).put("busy", resBusy);
             if (resErr != null) rv.put("err", resErr);
             st.put("res", rv);
@@ -1370,9 +1457,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.8\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.9\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.8");
+            r.put("v", "0.9");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
@@ -1384,6 +1471,18 @@ public class Main extends Activity {
                 now.put("t", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
                 now.put("a", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_ARTIST));
                 now.put("st", s == null ? 0 : s.getState());
+                if (m != null) {
+                    // 0.9: the cover's key (the car asks for the cover by it)
+                    String mid = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+                    String nk = artKey(mid != null ? mid : now.optString("t") + "|" + now.optString("a"));
+                    android.graphics.Bitmap nb = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+                    if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+                    if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+                    String nu = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+                    if (nu == null) nu = m.getString(MediaMetadata.METADATA_KEY_ART_URI);
+                    if (nu == null) nu = m.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
+                    if (nb != null || nu != null) { artSource(nk, nb, nu); now.put("k", nk); }
+                }
                 r.put("now", now);
                 List<MediaSession.QueueItem> q = y.getQueue();
                 org.json.JSONArray qa = new org.json.JSONArray();
@@ -1391,6 +1490,12 @@ public class Main extends Activity {
                     org.json.JSONArray e = new org.json.JSONArray();
                     e.put(String.valueOf(it.getDescription().getTitle()));
                     e.put(it.getDescription().getSubtitle() == null ? "" : String.valueOf(it.getDescription().getSubtitle()));
+                    android.media.MediaDescription qd = it.getDescription();
+                    if (qd.getMediaId() != null && (qd.getIconBitmap() != null || qd.getIconUri() != null)) {
+                        String qk = artKey(qd.getMediaId());
+                        artSource(qk, qd.getIconBitmap(), qd.getIconUri() == null ? null : qd.getIconUri().toString());
+                        e.put(qk);
+                    }
                     qa.put(e);
                 }
                 r.put("q", qa);
