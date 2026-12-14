@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="4" android:versionName="0.3.1">
+    package="ro.adrian.ytmtest" android:versionCode="5" android:versionName="0.3.2">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <!-- Android 11+: to see YouTube Music's media service -->
@@ -8,13 +8,14 @@
         <package android:name="com.google.android.apps.youtube.music" />
         <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
     </queries>
-    <application android:label="YTM test" android:allowBackup="false">
-        <activity android:name=".Main" android:exported="true">
+    <application android:name=".App" android:label="YTM test" android:allowBackup="false">
+        <activity android:name=".Start" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".Main" android:exported="false" />
         <service android:name=".Listener" android:exported="true" android:label="YTM test"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
