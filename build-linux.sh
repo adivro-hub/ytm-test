@@ -10,7 +10,8 @@ import pyaxml, xml.etree.ElementTree as ET
 ET.register_namespace('android','http://schemas.android.com/apk/res/android')
 # Android reads android: attributes in resource-id order and skips any out of order (0.3.2 lost label and permission)
 IDS = {'label': 0x1010001, 'name': 0x1010003, 'permission': 0x1010006, 'exported': 0x1010010, 'minSdkVersion': 0x101020c,
-       'versionCode': 0x101021b, 'versionName': 0x101021c, 'targetSdkVersion': 0x1010270, 'allowBackup': 0x1010280}
+       'versionCode': 0x101021b, 'versionName': 0x101021c, 'targetSdkVersion': 0x1010270, 'allowBackup': 0x1010280,
+       'theme': 0x1010000, 'windowSoftInputMode': 0x101022b, 'foregroundServiceType': 0x1010599}
 A = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
 for e in root.iter():

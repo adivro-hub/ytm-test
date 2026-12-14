@@ -1,24 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="18" android:versionName="0.9.2">
+    package="ro.adrian.ytmtest" android:versionCode="20" android:versionName="1.0.0">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 1.0: the link as a foreground service (connectedDevice needs CHANGE_WIFI_STATE); dictation for Claude -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
-    <!-- Android 11+: to see YouTube Music's media service -->
     <queries>
         <package android:name="com.google.android.apps.youtube.music" />
-        <intent><action android:name="android.media.browse.MediaBrowserService" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
-    <application android:name=".App" android:label="YTM test" android:allowBackup="false">
-        <activity android:name=".Start" android:exported="true">
+    <application android:name=".App" android:label="Road" android:allowBackup="false">
+        <activity android:name=".Start" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".Main" android:exported="false" />
-        <service android:name=".Listener" android:exported="true" android:label="YTM test"
+        <activity android:name=".Main" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+        <service android:name=".Car" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />
+        <service android:name=".Listener" android:exported="true" android:label="Road"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

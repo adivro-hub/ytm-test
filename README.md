@@ -1,3 +1,18 @@
+# Road (phone) - formerly YTM test
+
+**1.0** (14.12.2026): the phone's app for the BMW apps (Road, Muzica pasager), cleaned up. The test buttons (A-K, 1-5),
+the 0.4 HTTP server (8765) and the phone dialling the car are gone; what the car uses stays, moved into a foreground
+service (`Car.java`) that runs with the screen off. The screen (`Main.java`): the car's state, the link switch, what
+needs allowing (notification access, microphone, notifications), dictation for Claude, the SSH tunnel, the two
+playlists and the family's names, the forgotten cars, the log under Details. New:
+- dictation: the car sends `{"cmd":"listen","id"}`, the phone answers `{"heard":{"id","st","text"?,"err"?}}`
+  (`listening`, `partial`, `final`, `err`); the text is never logged. hello carries `"caps":["listen"]`.
+- the SSH tunnel (off by default): port 2222 on the phone's Tailscale address only, from tailnet addresses only, to the
+  car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
+  `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
+
+The history below is the test app's.
+
 # YTM test
 
 A tiny Android test app: can a third-party app browse, search and play YouTube Music through its
