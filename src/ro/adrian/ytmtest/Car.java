@@ -35,7 +35,7 @@ import java.util.Locale;
  *   SSH (port 22), so a PC on the tailnet reaches the car while the phone is in it. Off by default.
  */
 public class Car extends Service {
-    static final String V = "1.0.0";
+    static final String V = "1.0.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -183,6 +183,20 @@ public class Car extends Service {
     }
 
     volatile java.io.OutputStream carOut;
+
+    /** 1.0.1: the Claude relay's address and token to the car (Road 0.1.9 signs its Claude screen in with them); false
+     *  without a car accepted. The token is never logged. */
+    boolean sendRelay(final String server, final String token) {
+        final java.io.OutputStream o = carOut;
+        if (o == null) return false;
+        new Thread(new Runnable() { public void run() {
+            try {
+                carSend(o, new org.json.JSONObject().put("relay", new org.json.JSONObject().put("server", server).put("token", token)));
+                w("relay-ul Claude trimis la masina");
+            } catch (Exception e) { w("! relay: " + e.getMessage()); }
+        } }).start();
+        return true;
+    }
 
     /** One connection from the car: pairing, hello, the state on change (at least every 4 s), the car's commands. */
     void carSession(java.net.Socket s) throws Exception {

@@ -32,7 +32,7 @@ public class Main extends Activity {
     TextView carDot, carLine, carSub, musicLine, permNotes, permMic, permNotif, tunnelLine, logView;
     View permCard;
     Switch linkSw, dictSw, tunnelSw;
-    EditText plNoi, plLeila, family;
+    EditText plNoi, plLeila, family, relaySrv, relayTok;
     LinearLayout logBox;
     android.app.AlertDialog pairDialog;
     Car.Ask shown;
@@ -92,6 +92,20 @@ public class Main extends Activity {
             if (on && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 1);
             refresh();
+        } });
+        // 1.0.1: the PC's relay, typed here rather than on the iDrive: the car signs its Claude screen in with it
+        text(cl, "PC-ul cu sesiunile Claude", 15, TEXT, true);
+        relaySrv = field(cl, "Adresa (https://…ts.net:8443)", Car.prefs(Main.this).getString("relay", ""));
+        relayTok = field(cl, "Tokenul relay-ului", "");
+        relayTok.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        button(cl, "Trimite la mașină", BLUE, new Runnable() { public void run() {
+            String s = relaySrv.getText().toString().replaceAll("\\s+", ""), t = relayTok.getText().toString().replaceAll("\\s+", "");
+            if (s.isEmpty() || t.isEmpty()) { Toast.makeText(Main.this, "Scrie adresa și tokenul", Toast.LENGTH_SHORT).show(); return; }
+            Car.prefs(Main.this).edit().putString("relay", s).apply();
+            Car c = Car.self;
+            if (c == null || !c.sendRelay(s, t)) { Toast.makeText(Main.this, "Mașina nu e conectată la telefon", Toast.LENGTH_LONG).show(); return; }
+            relayTok.setText("");
+            Toast.makeText(Main.this, "Trimis: pe ecranul Claude din mașină apar sesiunile", Toast.LENGTH_LONG).show();
         } });
 
         // SSH
