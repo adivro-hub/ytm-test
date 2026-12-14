@@ -26,6 +26,11 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   x5-termene repo). Local network only, no password (a test): `GET /ping`, `/state` (now playing, the queue and the active
   index), `/cmd?do=pause|play|next` and `/cmd?do=jump&n=<queue index>` ("next" until there, songs after the current one only).
   The car asks, the phone answers: the head unit's firewall does not let the phone open a connection to it.
+  Result in the car: the car's apps have no network at all (`ENETUNREACH` / timeouts, no DNS), so this server is unused.
+- **0.5** ("Conectare masina"): the phone connects to the car's service `av-muzica-d` (port 8766 on the car's Wi-Fi,
+  opened in the unit's firewall by the service, as RideTube's phone remote does). JSON lines: the phone sends `hello`,
+  then its state (as `/state`) when it changes and at least every 4 s; the car sends `{"cmd", "n", "id"}` and gets
+  `{"done": {"id", "ok", "err"}}`. The car's address: the one typed in, else the Wi-Fi gateway, else 172.16.222.97.
 
 ## Building on Linux without the Android SDK
 

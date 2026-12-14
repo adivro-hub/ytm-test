@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="8" android:versionName="0.4">
+    package="ro.adrian.ytmtest" android:versionCode="9" android:versionName="0.5">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <!-- Android 11+: to see YouTube Music's media service -->
     <queries>
