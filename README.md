@@ -40,6 +40,13 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   new connections before the service's rule. So the car calls the phone: with "Conectare masina" on, the phone also
   listens on 8766 (local addresses only) and `av-muzica-d` 0.2.0 dials its gateway on the hotspot (the phone). Same
   line-JSON protocol either way.
+- **0.7** (test 0e, buttons I-K): jumping in the queue without hearing every song on the way.
+  - **I Diagnostic**: every metadata key, the session's and the playback state's extras, custom actions, the current
+    queue item: is there a video id or a list id anywhere?
+  - **J Rapid #N**: "next" until queue item #N (as E numbers it), the music stream muted meanwhile, each "next" as soon
+    as YouTube Music moved (not every 600 ms). The car's "jump" uses this now.
+  - **K Direct #N**: item #N's video id from the internal search (title + artist), then `playFromUri`: the time it
+    takes and how many of the old queue's next 10 songs stay.
 
 ## Building on Linux without the Android SDK
 

@@ -93,6 +93,11 @@ public class Main extends Activity {
         btn(r4, "G Sugestii", new View.OnClickListener() { public void onClick(View v) { suggestions(); } });
         btn(r4, "Sari la #N", new View.OnClickListener() { public void onClick(View v) { jump(); } });
         btn(r4, "H #N id", new View.OnClickListener() { public void onClick(View v) { byMediaId(); } });
+        // 0.7 (test 0e): jumping in the queue without hearing every song on the way
+        LinearLayout r5 = row(root);
+        btn(r5, "I Diagnostic", new View.OnClickListener() { public void onClick(View v) { diag(); } });
+        btn(r5, "J Rapid #N", new View.OnClickListener() { public void onClick(View v) { fastJumpN(); } });
+        btn(r5, "K Direct #N", new View.OnClickListener() { public void onClick(View v) { directJump(); } });
         LinearLayout r0 = row(root), r1 = row(root), r2 = row(root), r3 = row(root);
         // 0.2 (test 0b): YouTube Music refused the MediaBrowser connection; its media session through notification access
         btn(r0, "A Acces notif.", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } });
@@ -116,7 +121,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.6, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.7, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -473,6 +478,145 @@ public class Main extends Activity {
         }
     }
 
+    /* ---------------- 0.7 (test 0e) ---------------- */
+
+    /** Everything YouTube Music says about the current song and its queue: is there a video id or a list id somewhere? */
+    void diag() {
+        if (!ok()) return;
+        MediaMetadata m = controller.getMetadata();
+        if (m != null) for (String k : m.keySet()) {
+            Object v = null;
+            try { v = m.getString(k); } catch (Exception e) { }
+            if (v == null) try { v = m.getLong(k); } catch (Exception e) { }
+            if (v == null && m.getBitmap(k) != null) v = "[imagine]";
+            w("I meta " + k + " = " + cut(String.valueOf(v)));
+        }
+        Bundle ex = controller.getExtras();
+        w("I extras sesiune: " + dump(ex));
+        w("I coada: titlu=" + controller.getQueueTitle() + ", flags=" + controller.getFlags());
+        PlaybackState s = controller.getPlaybackState();
+        if (s != null) {
+            w("I stare extras: " + dump(s.getExtras()) + ", actiuni " + Long.toHexString(s.getActions()));
+            for (PlaybackState.CustomAction a : s.getCustomActions()) w("I actiune proprie: " + a.getAction() + " (" + a.getName() + ") " + dump(a.getExtras()));
+        }
+        List<MediaSession.QueueItem> q = controller.getQueue();
+        if (q != null && !q.isEmpty()) {
+            android.media.MediaDescription d = q.get(Math.max(0, activeIndex(controller, q))).getDescription();
+            w("I melodia din coada: id=" + d.getMediaId() + " uri=" + d.getMediaUri() + " icon=" + d.getIconUri() + " extras=" + dump(d.getExtras()));
+        }
+        android.app.PendingIntent pi = controller.getSessionActivity();
+        w("I activitatea sesiunii: " + pi);
+    }
+
+    String dump(Bundle b) {
+        if (b == null) return "null";
+        StringBuilder sb = new StringBuilder("{");
+        for (String k : b.keySet()) { Object v = null; try { v = b.get(k); } catch (Exception e) { } sb.append(k).append('=').append(cut(String.valueOf(v))).append(", "); }
+        return sb.append('}').toString();
+    }
+
+    int nInput() {
+        try { return Integer.parseInt(nField.getText().toString().trim()); } catch (Exception e) { return 1; }
+    }
+
+    /** J: #N of the queue (1 = the first song of the queue, as E shows it), muted, each "next" as soon as the song changed. */
+    void fastJumpN() {
+        if (!ok()) return;
+        final int n = nInput() - 1;
+        final MediaController c = controller;
+        new Thread(new Runnable() { public void run() { fastJump(c, n, "J"); } }).start();
+    }
+
+    String nowTitle(MediaController c) {
+        MediaMetadata m = c.getMetadata();
+        return m == null ? "" : String.valueOf(m.getString(MediaMetadata.METADATA_KEY_TITLE));
+    }
+
+    volatile boolean jumping = false;
+
+    /** "next" until queue index `to` is playing; the music stream muted meanwhile (the car hears a short silence). */
+    void fastJump(MediaController c, int to, String tag) {
+        if (jumping) { w(tag + ": un salt e deja in curs"); return; }
+        jumping = true;
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        boolean muted = false;
+        long t0 = System.currentTimeMillis();
+        int steps = 0;
+        try {
+            List<MediaSession.QueueItem> q = c.getQueue();
+            int from = activeIndex(c, q);
+            if (q == null || from < 0 || to <= from || to >= q.size()) { w(tag + ": #" + (to + 1) + " nu e dupa melodia curenta (#" + (from + 1) + ")"); return; }
+            long targetId = q.get(to).getQueueId();
+            String targetTitle = String.valueOf(q.get(to).getDescription().getTitle());
+            if (to - from > 1) {
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0);
+                muted = true;
+            }
+            while (System.currentTimeMillis() - t0 < 30000) {
+                PlaybackState s = c.getPlaybackState();
+                if (s != null && s.getActiveQueueItemId() == targetId) break;
+                String before = nowTitle(c);
+                long ab = s == null ? -1 : s.getActiveQueueItemId();
+                c.getTransportControls().skipToNext();
+                steps++;
+                long w0 = System.currentTimeMillis();
+                // wait until YouTube Music moved (active item or title changed), at most 1.5 s
+                while (System.currentTimeMillis() - w0 < 1500) {
+                    Thread.sleep(40);
+                    PlaybackState s2 = c.getPlaybackState();
+                    if ((s2 != null && s2.getActiveQueueItemId() != ab) || !nowTitle(c).equals(before)) break;
+                }
+            }
+            PlaybackState s = c.getPlaybackState();
+            boolean ok = s != null && s.getActiveQueueItemId() == targetId;
+            w(tag + ": " + (ok ? "ajuns la " : "NU am ajuns la ") + "#" + (to + 1) + " (" + targetTitle + ") in " + (System.currentTimeMillis() - t0) + " ms, " + steps + " x next" + (muted ? ", fara sunet intre timp" : ""));
+        } catch (Exception e) { w("! " + tag + ": " + e); }
+        finally {
+            if (muted) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
+            jumping = false;
+        }
+    }
+
+    /**
+     * K: #N started directly: its video id from YouTube Music's internal search (title + artist), then playFromUri.
+     * Measures the time and how much of the old queue stays after it.
+     */
+    void directJump() {
+        if (!ok()) return;
+        final int n = nInput() - 1;
+        final MediaController c = controller;
+        new Thread(new Runnable() { public void run() {
+            try {
+                List<MediaSession.QueueItem> q = c.getQueue();
+                if (q == null || n < 0 || n >= q.size()) { w("! K: #" + (n + 1) + " nu e in coada"); return; }
+                android.media.MediaDescription d = q.get(n).getDescription();
+                final java.util.ArrayList<String> rest = new java.util.ArrayList<>();
+                for (int i = n + 1; i < Math.min(q.size(), n + 11); i++) rest.add(String.valueOf(q.get(i).getDescription().getTitle()));
+                long t0 = System.currentTimeMillis();
+                String id = searchSong(d.getTitle() + " " + d.getSubtitle());
+                if (id == null) { w("! K: n-am gasit id-ul pentru " + d.getTitle()); return; }
+                String u = "https://music.youtube.com/watch?v=" + id;
+                w("K: playFromUri " + u + " (" + d.getTitle() + "), cautarea " + (System.currentTimeMillis() - t0) + " ms");
+                c.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle());
+                for (int i = 0; i < 60; i++) {
+                    Thread.sleep(100);
+                    if (nowTitle(c).equals(String.valueOf(d.getTitle()))) break;
+                }
+                w("K: canta " + nowTitle(c) + " dupa " + (System.currentTimeMillis() - t0) + " ms");
+                Thread.sleep(2500);
+                List<MediaSession.QueueItem> q2 = c.getQueue();
+                int a2 = activeIndex(c, q2), same = 0;
+                StringBuilder nx = new StringBuilder();
+                if (q2 != null) for (int i = a2 + 1; i < Math.min(q2.size(), a2 + 11); i++) {
+                    String t = String.valueOf(q2.get(i).getDescription().getTitle());
+                    if (rest.contains(t)) same++;
+                    if (i < a2 + 4) nx.append(t).append("; ");
+                }
+                w("K: coada noua " + (q2 == null ? 0 : q2.size()) + " melodii, din urmatoarele 10 vechi raman " + same + ". Urmeaza: " + nx);
+            } catch (Exception e) { w("! K: " + e); }
+        } }).start();
+    }
+
     /** 0.3.4: start queue item #N by its media id (playFromMediaId is offered): does the queue stay? */
     void byMediaId() {
         int n;
@@ -817,7 +961,7 @@ public class Main extends Activity {
         try {
             final java.io.OutputStream o = s.getOutputStream();
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.6"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.7"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             // the car's commands: the same as the 0.4 server's /cmd
@@ -950,9 +1094,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.6\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.7\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.6");
+            r.put("v", "0.7");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
@@ -998,7 +1142,10 @@ public class Main extends Activity {
                         r.put("ok", false); r.put("err", "doar inainte in coada (activa " + from + ", ceruta " + n + ")");
                         return r.toString();
                     }
-                    for (int k = 0; k < steps; k++) ui.postDelayed(new Runnable() { public void run() { tc.skipToNext(); } }, k * 600L);
+                    // 0.7: muted, each "next" as soon as YouTube Music took the previous one
+                    final MediaController yy = y;
+                    final int target = n;
+                    new Thread(new Runnable() { public void run() { fastJump(yy, target, "MASINA"); } }).start();
                     r.put("steps", steps);
                 } else { r.put("ok", false); r.put("err", "comanda necunoscuta"); return r.toString(); }
                 w("MASINA: " + what + (n >= 0 ? " #" + n : ""));
