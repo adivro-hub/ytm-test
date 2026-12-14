@@ -18,7 +18,7 @@ public class App extends Application {
                     StringWriter sw = new StringWriter();
                     e.printStackTrace(new PrintWriter(sw));
                     FileOutputStream o = new FileOutputStream(new File(getFilesDir(), "crash.txt"));
-                    o.write(("YTM test 0.3.2, thread " + t.getName() + "\n" + sw).getBytes("UTF-8"));
+                    o.write(("YTM test 0.3.3, thread " + t.getName() + "\n" + sw).getBytes("UTF-8"));
                     o.close();
                 } catch (Throwable ignored) { }
                 if (prev != null) prev.uncaughtException(t, e);

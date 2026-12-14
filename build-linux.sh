@@ -8,7 +8,17 @@ rm -rf build && mkdir -p build/classes
 python3 -c "
 import pyaxml, xml.etree.ElementTree as ET
 ET.register_namespace('android','http://schemas.android.com/apk/res/android')
-a = pyaxml.AXML(); a.from_xml(ET.parse('AndroidManifest.xml').getroot())
+# Android reads android: attributes in resource-id order and skips any out of order (0.3.2 lost label and permission)
+IDS = {'label': 0x1010001, 'name': 0x1010003, 'permission': 0x1010006, 'exported': 0x1010010, 'minSdkVersion': 0x101020c,
+       'versionCode': 0x101021b, 'versionName': 0x101021c, 'targetSdkVersion': 0x1010270, 'allowBackup': 0x1010280}
+A = '{http://schemas.android.com/apk/res/android}'
+root = ET.parse('AndroidManifest.xml').getroot()
+for e in root.iter():
+    for k in e.attrib:
+        if k.startswith(A) and k[len(A):] not in IDS: raise SystemExit('add the resource id of android:' + k[len(A):] + ' to build-linux.sh')
+    items = sorted(e.attrib.items(), key=lambda kv: IDS[kv[0][len(A):]] if kv[0].startswith(A) else 0)
+    e.attrib.clear(); e.attrib.update(items)
+a = pyaxml.AXML(); a.from_xml(root)
 open('build/AndroidManifest.xml','wb').write(a.pack())"
 javac -nowarn -source 8 -target 8 -cp "$AJ" -d build/classes $(find src -name "*.java") 2>&1 | grep -v "^Picked up\|warning: \[options\]\|^[0-9] warning" || true
 java -cp "$T/dalvik-dx-16.0.1.jar" com.android.dx.command.Main --dex --min-sdk-version=26 --output=build/classes.dex build/classes 2>&1 | grep -v "^Picked up" || true
