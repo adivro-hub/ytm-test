@@ -116,7 +116,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.5.2, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.6, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -628,6 +628,9 @@ public class Main extends Activity {
             carOn = false;
             java.net.Socket s = carSock;
             if (s != null) try { s.close(); } catch (Exception e) { }
+            java.net.ServerSocket l = carListen;
+            carListen = null;
+            if (l != null) try { l.close(); } catch (Exception e) { }
             getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             w("MASINA: oprit");
             return;
@@ -637,6 +640,40 @@ public class Main extends Activity {
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         w("MASINA: pornit. Adresele telefonului: " + ips() + ". Lasa YTM test deschis.");
         new Thread(new Runnable() { public void run() { carLoop(); } }).start();
+        new Thread(new Runnable() { public void run() { carAccept(); } }).start();
+    }
+
+    /**
+     * 0.6: the car's input firewall drops new connections even with av-muzica-d's rule (0.5.2: timeout to 10.85.60.211
+     * from the phone's hotspot), so av-muzica-d 0.2.0 calls the phone instead: the phone listens on 8766 and talks
+     * exactly as when it connects itself. Only local addresses (the hotspot's clients, the car's Wi-Fi).
+     */
+    volatile java.net.ServerSocket carListen;
+
+    void carAccept() {
+        java.net.ServerSocket ss;
+        try {
+            ss = new java.net.ServerSocket(CAR_PORT);
+            carListen = ss;
+            w("MASINA: astept si apelul masinii pe portul " + CAR_PORT);
+        } catch (Exception e) { w("! MASINA: nu pot asculta pe " + CAR_PORT + ": " + e.getMessage()); return; }
+        while (carOn && !ss.isClosed()) {
+            try {
+                final java.net.Socket c = ss.accept();
+                java.net.InetAddress from = c.getInetAddress();
+                if (!(from.isSiteLocalAddress() || from.isLinkLocalAddress() || from.isLoopbackAddress())) {
+                    w("MASINA: refuzat " + from.getHostAddress() + " (nu e din reteaua locala)");
+                    try { c.close(); } catch (Exception e) { }
+                    continue;
+                }
+                new Thread(new Runnable() { public void run() {
+                    try { carSession(c, "masina m-a sunat"); }
+                    catch (Exception e) { if (carOn) w("! MASINA apel: " + e.getMessage()); }
+                    try { c.close(); } catch (Exception e) { }
+                } }).start();
+            } catch (Exception e) { if (carOn && !ss.isClosed()) w("! MASINA asteptare: " + e.getMessage()); }
+        }
+        try { ss.close(); } catch (Exception e) { }
     }
 
     /** The car: the IP typed in, else the Wi-Fi's gateway (the head unit on its own hotspot), else 172.16.222.97. */
@@ -753,56 +790,66 @@ public class Main extends Activity {
 
     void carLoop() {
         while (carOn) {
+            if (carSock != null) { try { Thread.sleep(1000); } catch (InterruptedException e) { } continue; }
             java.net.Socket s = null;
-            String host = "?";
             try {
                 s = openCar();
-                host = s.getInetAddress().getHostAddress();
-                s.setTcpNoDelay(true);
-                carSock = s;
-                carLastErr = "";
-                w("MASINA: conectat la " + host + ":" + CAR_PORT);
-                final java.io.OutputStream o = s.getOutputStream();
-                org.json.JSONObject hello = new org.json.JSONObject();
-                hello.put("app", "ytm-test"); hello.put("v", "0.5.2"); hello.put("model", android.os.Build.MODEL);
-                carSend(o, new org.json.JSONObject().put("hello", hello));
-                final java.net.Socket fs = s;
-                // the car's commands: the same as the 0.4 server's /cmd
-                new Thread(new Runnable() { public void run() {
-                    try {
-                        java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(fs.getInputStream(), "UTF-8"));
-                        String line;
-                        while ((line = in.readLine()) != null) {
-                            org.json.JSONObject c = new org.json.JSONObject(line);
-                            int n = c.optInt("n", -1);
-                            org.json.JSONObject r = new org.json.JSONObject(route("/cmd?do=" + c.optString("cmd") + (n >= 0 ? "&n=" + n : "")));
-                            org.json.JSONObject done = new org.json.JSONObject();
-                            done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
-                            carSend(o, new org.json.JSONObject().put("done", done));
-                        }
-                    } catch (Exception e) { if (carOn) w("MASINA: citire: " + e.getMessage()); }
-                    try { fs.close(); } catch (Exception e) { }
-                } }).start();
-                String last = "";
-                long sent = 0;
-                while (carOn && !s.isClosed()) {
-                    String st = route("/state");
-                    long now = System.currentTimeMillis();
-                    if (!st.equals(last) || now - sent > 4000) {
-                        carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
-                        last = st; sent = now;
-                    }
-                    Thread.sleep(700);
-                }
-                if (carOn) w("MASINA: legatura inchisa, reincerc");
+                carSession(s, "conectat");
             } catch (Exception e) {
                 String m = e.getMessage();
-                if (carOn && !String.valueOf(m).equals(carLastErr)) w("! MASINA " + m + " (reincerc la 3 s)");
+                if (carOn && carSock == null && !String.valueOf(m).equals(carLastErr)) w("! MASINA " + m + " (reincerc la 3 s)");
                 carLastErr = String.valueOf(m);
             }
             if (s != null) try { s.close(); } catch (Exception e) { }
-            carSock = null;
             if (carOn) try { Thread.sleep(3000); } catch (InterruptedException e) { }
+        }
+    }
+
+    /** One connection to av-muzica-d, whoever opened it: hello, the state on change (at least every 4 s), the car's commands. */
+    void carSession(java.net.Socket s, String how) throws Exception {
+        String host = s.getInetAddress().getHostAddress();
+        s.setTcpNoDelay(true);
+        java.net.Socket old = carSock;
+        carSock = s;
+        if (old != null && old != s) try { old.close(); } catch (Exception e) { }
+        carLastErr = "";
+        w("MASINA: " + how + " " + host + ":" + s.getPort());
+        try {
+            final java.io.OutputStream o = s.getOutputStream();
+            org.json.JSONObject hello = new org.json.JSONObject();
+            hello.put("app", "ytm-test"); hello.put("v", "0.6"); hello.put("model", android.os.Build.MODEL);
+            carSend(o, new org.json.JSONObject().put("hello", hello));
+            final java.net.Socket fs = s;
+            // the car's commands: the same as the 0.4 server's /cmd
+            new Thread(new Runnable() { public void run() {
+                try {
+                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(fs.getInputStream(), "UTF-8"));
+                    String line;
+                    while ((line = in.readLine()) != null) {
+                        org.json.JSONObject c = new org.json.JSONObject(line);
+                        int n = c.optInt("n", -1);
+                        org.json.JSONObject r = new org.json.JSONObject(route("/cmd?do=" + c.optString("cmd") + (n >= 0 ? "&n=" + n : "")));
+                        org.json.JSONObject done = new org.json.JSONObject();
+                        done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
+                        carSend(o, new org.json.JSONObject().put("done", done));
+                    }
+                } catch (Exception e) { if (carOn && carSock == fs) w("MASINA: citire: " + e.getMessage()); }
+                try { fs.close(); } catch (Exception e) { }
+            } }).start();
+            String last = "";
+            long sent = 0;
+            while (carOn && !s.isClosed() && carSock == s) {
+                String st = route("/state");
+                long now = System.currentTimeMillis();
+                if (!st.equals(last) || now - sent > 4000) {
+                    carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
+                    last = st; sent = now;
+                }
+                Thread.sleep(700);
+            }
+            if (carOn && carSock == s) w("MASINA: legatura inchisa (" + host + "), reincerc");
+        } finally {
+            if (carSock == s) carSock = null;
         }
     }
 
@@ -903,9 +950,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.5\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.6\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.5");
+            r.put("v", "0.6");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);

@@ -36,6 +36,10 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   0.5.2: bound to the car's Wi-Fi it got `ENETUNREACH`: that network belongs to Android Auto. The head unit is also a
   client of the phone's hotspot (its internet), so the phone now looks for port 8766 there too: the IP typed in, the
   last one found, the car's Wi-Fi gateway, then every address of the phone's other local networks (/24, 64 at a time).
+- **0.6**: typed in (10.85.60.211, the head unit on the hotspot) it still timed out: the car's input firewall drops
+  new connections before the service's rule. So the car calls the phone: with "Conectare masina" on, the phone also
+  listens on 8766 (local addresses only) and `av-muzica-d` 0.2.0 dials its gateway on the hotspot (the phone). Same
+  line-JSON protocol either way.
 
 ## Building on Linux without the Android SDK
 
