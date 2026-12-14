@@ -11,6 +11,14 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.0.2**: the phone as the car's keyboard (Road 0.1.11). When Road needs text (a search, a source, Jellyfin, IPTV, the
+AntenaPlay account, a message for Claude) and the phone is linked, the car sends `{"cmd":"ask","id","title","mask"}`;
+a notification "Masina cere: <title>" pops up: write in it (Enter sends), or tap it for a big field (`Type.java`).
+A password (`mask`) is never offered in the notification's own field, only in the screen, masked. The answer:
+`{"typed":{"id","text"}}` or `{"typed":{"id","cancel":true}}`; `{"cmd":"ask_end","id"}` = the car took the field back
+(the same button pressed again in the car opens the iDrive keyboard). Nothing typed is kept or logged. hello's caps:
+`["listen","type"]`. Not tried in the car yet.
+
 The history below is the test app's.
 
 # YTM test

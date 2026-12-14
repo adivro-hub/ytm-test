@@ -33,9 +33,12 @@ import java.util.Locale;
  *   (Android's speech recognition, Romanian), for the Claude screen;
  * - the SSH tunnel: port 2222 on the phone's Tailscale address only (100.64.0.0/10, from the tailnet only) to the car's
  *   SSH (port 22), so a PC on the tailnet reaches the car while the phone is in it. Off by default.
+ * New in 1.0.2: the phone as the car's keyboard (cap type): {"cmd":"ask","id","title","mask"} -> a notification ("Masina
+ *   cere: <title>": write in it, or tap it for a field; a password only in the field, masked) -> {"typed":{"id","text"}} or
+ *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.0.1";
+    static final String V = "1.0.2";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -68,6 +71,11 @@ public class Car extends Service {
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
+        if (i != null && "typed".equals(i.getAction())) {   // 1.0.2: written in the notification (RemoteInput)
+            Bundle r = android.app.RemoteInput.getResultsFromIntent(i);
+            CharSequence t = r == null ? null : r.getCharSequence("text");
+            if (t != null) typed(i.getStringExtra("id"), t.toString(), false);
+        }
         foreground();
         if (!carOn) {
             carOn = true;
@@ -238,7 +246,7 @@ public class Car extends Service {
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
             hello.put("app", "road-phone"); hello.put("v", V); hello.put("model", android.os.Build.MODEL);
-            hello.put("caps", new org.json.JSONArray().put("listen"));
+            hello.put("caps", new org.json.JSONArray().put("listen").put("type"));
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -249,7 +257,8 @@ public class Car extends Service {
                         String cmd = c.optString("cmd");
                         if ("art".equals(cmd)) { artServe(o, c.optJSONArray("keys")); continue; }
                         if ("bg".equals(cmd)) { bgServe(o, c.optString("k")); continue; }
-                        org.json.JSONObject r = "listen".equals(cmd) ? listen(o, c.opt("id")) : "listen_stop".equals(cmd) ? stopListen() : carCmd(c);
+                        org.json.JSONObject r = "listen".equals(cmd) ? listen(o, c.opt("id")) : "listen_stop".equals(cmd) ? stopListen()
+                            : "ask".equals(cmd) ? ask(c) : "ask_end".equals(cmd) ? askEnd(c.opt("id")) : carCmd(c);
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
                         carSend(o, new org.json.JSONObject().put("done", done));
@@ -297,6 +306,73 @@ public class Car extends Service {
         if (asking == a) asking = null;
         try { getSystemService(NotificationManager.class).cancel(2); } catch (Exception e) { }
         return a.yes;
+    }
+
+    // ---------------- 1.0.2: the phone as the car's keyboard ----------------
+    static class Asked { String id, title; boolean mask; }
+    volatile Asked asked;
+    static final int NOTE_ASK = 3;
+
+    org.json.JSONObject ask(org.json.JSONObject c) throws org.json.JSONException {
+        Asked a = new Asked();
+        a.id = String.valueOf(c.opt("id"));
+        a.title = c.optString("title", "Text").replaceAll("[\\x00-\\x1f]", " ");
+        if (a.title.length() > 80) a.title = a.title.substring(0, 80);
+        a.mask = c.optBoolean("mask");
+        asked = a;
+        w("masina cere un camp: " + a.title + (a.mask ? " (ascuns)" : ""));
+        try {
+            Intent open = new Intent(this, Type.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            Notification.Builder n = new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_edit)
+                .setContentTitle("Masina cere: " + a.title)
+                .setContentText(a.mask ? "Atinge ca sa scrii (ascuns)" : "Scrie aici sau atinge pentru un camp mare")
+                .setContentIntent(PendingIntent.getActivity(this, NOTE_ASK, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE);
+            if (!a.mask) {   // a password never in the notification's own field (shown as typed, kept in its history)
+                Intent send = new Intent(this, Car.class).setAction("typed").putExtra("id", a.id);
+                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                android.app.RemoteInput in = new android.app.RemoteInput.Builder("text").setLabel(a.title).build();
+                n.addAction(new Notification.Action.Builder(null, "Scrie", PendingIntent.getService(this, NOTE_ASK, send, fl)).addRemoteInput(in).build());
+            }
+            getSystemService(NotificationManager.class).notify(NOTE_ASK, n.build());
+        } catch (Exception e) { w("! notificarea campului: " + e.getMessage()); return err("telefonul nu poate arata campul"); }
+        Type.refresh();
+        return new org.json.JSONObject().put("ok", true);
+    }
+
+    org.json.JSONObject askEnd(Object id) throws org.json.JSONException {
+        Asked a = asked;
+        if (a != null && a.id.equals(String.valueOf(id))) {
+            asked = null;
+            try { getSystemService(NotificationManager.class).cancel(NOTE_ASK); } catch (Exception e) { }
+            w("campul a fost luat inapoi de masina");
+            Type.refresh();
+        }
+        return new org.json.JSONObject().put("ok", true);
+    }
+
+    /** The field written (or cancelled) on the phone, to the car; false when the car no longer waits. Never logged. */
+    boolean typed(String id, final String text, final boolean cancel) {
+        Asked a = asked;
+        final java.io.OutputStream o = carOut;
+        if (a == null || id == null || !a.id.equals(id) || o == null) {
+            try { getSystemService(NotificationManager.class).cancel(NOTE_ASK); } catch (Exception e) { }
+            return false;
+        }
+        asked = null;
+        try { getSystemService(NotificationManager.class).cancel(NOTE_ASK); } catch (Exception e) { }
+        Object jid = a.id;
+        try { jid = Long.parseLong(a.id); } catch (NumberFormatException e) { }
+        final Object fid = jid;
+        new Thread(new Runnable() { public void run() {
+            try {
+                org.json.JSONObject t = new org.json.JSONObject().put("id", fid);
+                if (cancel) t.put("cancel", true); else t.put("text", text);
+                carSend(o, new org.json.JSONObject().put("typed", t));
+                w(cancel ? "camp renuntat" : "camp trimis la masina");
+            } catch (Exception e) { w("! camp: " + e.getMessage()); }
+        } }).start();
+        return true;
     }
 
     // ---------------- dictation for the car's Claude screen ----------------
