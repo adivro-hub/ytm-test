@@ -31,6 +31,8 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   opened in the unit's firewall by the service, as RideTube's phone remote does). JSON lines: the phone sends `hello`,
   then its state (as `/state`) when it changes and at least every 4 s; the car sends `{"cmd", "n", "id"}` and gets
   `{"done": {"id", "ok", "err"}}`. The car's address: the one typed in, else the Wi-Fi gateway, else 172.16.222.97.
+  0.5.1: the socket is bound to the Wi-Fi network (`Network.bindSocket`): the car's Wi-Fi has no internet, so Android
+  sent the connection over mobile data (0.5 in the car: "from 10.137.x.x", timeouts).
 
 ## Building on Linux without the Android SDK
 

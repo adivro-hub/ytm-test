@@ -116,7 +116,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.5, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.5.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -651,6 +651,18 @@ public class Main extends Activity {
         return CAR_DEFAULT;
     }
 
+    /** The Wi-Fi network (the car's), null without one. */
+    android.net.Network wifiNetwork() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) return n;
+            }
+        } catch (Exception e) { w("! retele: " + e); }
+        return null;
+    }
+
     void carSend(java.io.OutputStream o, org.json.JSONObject j) throws java.io.IOException {
         byte[] b = (j.toString() + "\n").getBytes("UTF-8");
         synchronized (o) { o.write(b); o.flush(); }
@@ -661,6 +673,11 @@ public class Main extends Activity {
             String host = carHost();
             java.net.Socket s = new java.net.Socket();
             try {
+                // 0.5.1: the car's Wi-Fi has no internet, so Android sends everything over mobile data (0.5: "from
+                // 10.137.x.x" = rmnet0) unless the socket is bound to the Wi-Fi network itself
+                android.net.Network wn = wifiNetwork();
+                if (wn != null) wn.bindSocket(s);
+                else if (!"fara wifi".equals(carLastErr)) { w("! MASINA: nu gasesc reteaua Wi-Fi (telefonul e pe Wi-Fi-ul masinii?)"); carLastErr = "fara wifi"; }
                 s.connect(new java.net.InetSocketAddress(host, CAR_PORT), 4000);
                 s.setTcpNoDelay(true);
                 carSock = s;
@@ -668,7 +685,7 @@ public class Main extends Activity {
                 w("MASINA: conectat la " + host + ":" + CAR_PORT);
                 final java.io.OutputStream o = s.getOutputStream();
                 org.json.JSONObject hello = new org.json.JSONObject();
-                hello.put("app", "ytm-test"); hello.put("v", "0.5"); hello.put("model", android.os.Build.MODEL);
+                hello.put("app", "ytm-test"); hello.put("v", "0.5.1"); hello.put("model", android.os.Build.MODEL);
                 carSend(o, new org.json.JSONObject().put("hello", hello));
                 final java.net.Socket fs = s;
                 // the car's commands: the same as the 0.4 server's /cmd
