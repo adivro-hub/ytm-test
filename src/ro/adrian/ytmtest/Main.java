@@ -130,7 +130,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.9.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.9.2, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -1000,7 +1000,7 @@ public class Main extends Activity {
         w("MASINA: " + how + " " + host + ":" + s.getPort());
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.9.1"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.9.2"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -1009,6 +1009,7 @@ public class Main extends Activity {
                     while ((line = in.readLine()) != null) {
                         org.json.JSONObject c = new org.json.JSONObject(line);
                         if ("art".equals(c.optString("cmd"))) { artServe(o, c.optJSONArray("keys")); continue; }
+                        if ("bg".equals(c.optString("cmd"))) { bgServe(o, c.optString("k")); continue; }
                         org.json.JSONObject r = carCmd(c);
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
@@ -1285,7 +1286,45 @@ public class Main extends Activity {
     String artPixels(String k) throws Exception {
         String p = artPx.get(k);
         if (p != null) return p;
-        android.graphics.Bitmap b = artBmp.get(k);
+        android.graphics.Bitmap b = artSource(k);
+        if (b == null) return null;
+        int w = b.getWidth(), h = b.getHeight(), s = Math.min(w, h);
+        android.graphics.Bitmap c = android.graphics.Bitmap.createBitmap(b, (w - s) / 2, (h - s) / 2, s, s);
+        if (s > 4 * ART) c = android.graphics.Bitmap.createScaledBitmap(c, 4 * ART, 4 * ART, true);   // in two steps: smoother
+        c = android.graphics.Bitmap.createScaledBitmap(c, ART, ART, true);
+        p = rgb64(c, ART, ART);
+        artPx.put(k, p);
+        return p;
+    }
+    /* 0.9.2: the car's background: 40 x 40 stretched over 1064 px was too blurred; a band of BG_W x BG_H (the middle of the cover) */
+    static final int BG_W = 128, BG_H = 64;
+    final java.util.Map<String, String> bgPx = lru(20);
+    final java.util.Map<String, android.graphics.Bitmap> artSrc = lru(12);   // the decoded covers, at most 512 px, for the background
+    String bgPixels(String k) throws Exception {
+        String p = bgPx.get(k);
+        if (p != null) return p;
+        android.graphics.Bitmap b = artSource(k);
+        if (b == null) return null;
+        int w = b.getWidth(), h = b.getHeight(), s = Math.min(w, h), bh = Math.max(1, s * BG_H / BG_W);
+        android.graphics.Bitmap c = android.graphics.Bitmap.createBitmap(b, (w - s) / 2, (h - bh) / 2, s, bh);
+        if (s > 2 * BG_W) c = android.graphics.Bitmap.createScaledBitmap(c, 2 * BG_W, 2 * BG_H, true);
+        c = android.graphics.Bitmap.createScaledBitmap(c, BG_W, BG_H, true);
+        p = rgb64(c, BG_W, BG_H);
+        bgPx.put(k, p);
+        return p;
+    }
+    static String rgb64(android.graphics.Bitmap c, int w, int h) {
+        int[] px = new int[w * h];
+        c.getPixels(px, 0, w, 0, 0, w, h);
+        byte[] o = new byte[w * h * 3];
+        for (int i = 0; i < px.length; i++) { o[i * 3] = (byte) (px[i] >> 16); o[i * 3 + 1] = (byte) (px[i] >> 8); o[i * 3 + 2] = (byte) px[i]; }
+        return android.util.Base64.encodeToString(o, android.util.Base64.NO_WRAP);
+    }
+    /** The cover of key k as a bitmap (software, at most 512 px), fetched or found once; null if there is none. */
+    android.graphics.Bitmap artSource(String k) throws Exception {
+        android.graphics.Bitmap b = artSrc.get(k);
+        if (b != null) return b;
+        b = artBmp.get(k);
         if (b == null) {
             String u = artUrl.get(k);
             String q = u == null ? artQuery.get(k) : null;
@@ -1308,18 +1347,26 @@ public class Main extends Activity {
             if (b == null) throw new Exception("imagine necitita");
         }
         if (android.os.Build.VERSION.SDK_INT >= 26 && b.getConfig() == android.graphics.Bitmap.Config.HARDWARE) b = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
-        int w = b.getWidth(), h = b.getHeight(), s = Math.min(w, h);
-        android.graphics.Bitmap c = android.graphics.Bitmap.createBitmap(b, (w - s) / 2, (h - s) / 2, s, s);
-        if (s > 4 * ART) c = android.graphics.Bitmap.createScaledBitmap(c, 4 * ART, 4 * ART, true);   // in two steps: smoother
-        c = android.graphics.Bitmap.createScaledBitmap(c, ART, ART, true);
-        int[] px = new int[ART * ART];
-        c.getPixels(px, 0, ART, 0, 0, ART, ART);
-        byte[] o = new byte[ART * ART * 3];
-        for (int i = 0; i < px.length; i++) { o[i * 3] = (byte) (px[i] >> 16); o[i * 3 + 1] = (byte) (px[i] >> 8); o[i * 3 + 2] = (byte) px[i]; }
-        p = android.util.Base64.encodeToString(o, android.util.Base64.NO_WRAP);
-        artPx.put(k, p);
+        int m = Math.max(b.getWidth(), b.getHeight());
+        if (m > 512) b = android.graphics.Bitmap.createScaledBitmap(b, b.getWidth() * 512 / m, b.getHeight() * 512 / m, true);
+        artSrc.put(k, b);
         artBmp.remove(k);
-        return p;
+        return b;
+    }
+    /** {"cmd":"bg","k":key}: {"bg":{"k","w","h","px"}} or {"bg":{"k","err"}}. */
+    void bgServe(final java.io.OutputStream o, final String k) {
+        if (k == null || !k.matches("[A-Za-z0-9_-]{1,64}")) return;
+        artExec.execute(new Runnable() { public void run() {
+            org.json.JSONObject a = new org.json.JSONObject();
+            try {
+                a.put("k", k);
+                String px = bgPixels(k);
+                if (px != null) { a.put("w", BG_W); a.put("h", BG_H); a.put("px", px); } else a.put("err", "fara coperta");
+            } catch (Exception e) {
+                try { a.put("err", String.valueOf(e.getMessage())); } catch (Exception e2) { }
+            }
+            try { carSend(o, new org.json.JSONObject().put("bg", a)); } catch (Exception e) { }
+        } });
     }
     /** {"cmd":"art","keys":[...]}: one line per key, {"art":{"k","px"}} or {"art":{"k","err"}}, one cover at a time. */
     void artServe(final java.io.OutputStream o, final org.json.JSONArray keys) {
@@ -1472,9 +1519,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.9.1\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.9.2\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.9.1");
+            r.put("v", "0.9.2");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
