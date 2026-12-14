@@ -130,7 +130,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.9, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.9.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -1000,7 +1000,7 @@ public class Main extends Activity {
         w("MASINA: " + how + " " + host + ":" + s.getPort());
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.9"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.9.1"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -1253,6 +1253,7 @@ public class Main extends Activity {
     final java.util.Map<String, android.graphics.Bitmap> artBmp = lru(40);
     final java.util.Map<String, String> artUrl = lru(800);
     final java.util.Map<String, String> artPx = lru(300);
+    final java.util.Map<String, String> artQuery = lru(300);   // 0.9.1: covers found through the search (title + artist)
     final java.util.concurrent.ExecutorService artExec = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     /** A key the car accepts: a video id as it is, anything else hashed. */
@@ -1287,6 +1288,20 @@ public class Main extends Activity {
         android.graphics.Bitmap b = artBmp.get(k);
         if (b == null) {
             String u = artUrl.get(k);
+            String q = u == null ? artQuery.get(k) : null;
+            if (q != null) {
+                // the first song YouTube Music's search finds for it: its thumbnail (collectSearch keeps the address)
+                org.json.JSONObject b0 = ctx();
+                b0.put("query", q);
+                b0.put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA==");
+                List<String[]> got = new ArrayList<>();
+                collectSearch(new org.json.JSONObject(http("POST", INNER + "search?prettyPrint=false", b0.toString())), got);
+                if (got.isEmpty()) throw new Exception("negasita");
+                u = artUrl.get(artKey(got.get(0)[0]));
+                if (u == null) u = "https://i.ytimg.com/vi/" + got.get(0)[0] + "/mqdefault.jpg";
+                artUrl.put(k, u);
+                artQuery.remove(k);
+            }
             if (u == null) return null;
             byte[] d = httpBytes(u);
             b = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length);
@@ -1457,9 +1472,9 @@ public class Main extends Activity {
             String p = path, query = "";
             int qm = path.indexOf('?');
             if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
-            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.9\"}";
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.9.1\"}";
             org.json.JSONObject r = new org.json.JSONObject();
-            r.put("v", "0.9");
+            r.put("v", "0.9.1");
             final MediaController y = ytm();
             if (p.equals("/state")) {
                 if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
@@ -1491,11 +1506,14 @@ public class Main extends Activity {
                     e.put(String.valueOf(it.getDescription().getTitle()));
                     e.put(it.getDescription().getSubtitle() == null ? "" : String.valueOf(it.getDescription().getSubtitle()));
                     android.media.MediaDescription qd = it.getDescription();
-                    if (qd.getMediaId() != null && (qd.getIconBitmap() != null || qd.getIconUri() != null)) {
-                        String qk = artKey(qd.getMediaId());
-                        artSource(qk, qd.getIconBitmap(), qd.getIconUri() == null ? null : qd.getIconUri().toString());
-                        e.put(qk);
-                    }
+                    // 0.9.1: YouTube Music gives no cover for its queue (in the car: grey squares): then the phone
+                    // finds it itself, by the video id or else through the search (title + artist), when the car asks
+                    String qt = String.valueOf(qd.getTitle()), qs = qd.getSubtitle() == null ? "" : String.valueOf(qd.getSubtitle());
+                    String qk = artKey(qd.getMediaId() != null ? qd.getMediaId() : qt + "|" + qs);
+                    if (qd.getIconBitmap() != null || qd.getIconUri() != null) artSource(qk, qd.getIconBitmap(), qd.getIconUri() == null ? null : qd.getIconUri().toString());
+                    else if (qd.getMediaId() != null && qd.getMediaId().matches("[A-Za-z0-9_-]{11}")) artSource(qk, null, "https://i.ytimg.com/vi/" + qd.getMediaId() + "/mqdefault.jpg");
+                    else if (!artPx.containsKey(qk)) artQuery.put(qk, qt + " " + qs);
+                    e.put(qk);
                     qa.put(e);
                 }
                 r.put("q", qa);
