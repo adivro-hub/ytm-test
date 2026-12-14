@@ -5,3 +5,22 @@ media service, the way Android Auto does? Every step is written to an on-screen 
 
 Built without Gradle: aapt2 + javac + d8 + apksigner (see build.sh). The two classes under `android/support/` only
 mirror the parcel format of androidx's MediaItem and ResultReceiver, for the search results.
+
+## Tests
+
+- **0.1** (buttons 1-5): MediaBrowser connection, browse, search, play. YouTube Music refuses unknown apps.
+- **0.2** (buttons A-D): its media session through notification access: now playing, play / pause / next,
+  `playFromSearch`, a `music.youtube.com/watch?v=` link, `playFromUri`. Works.
+- **0.3** (buttons E-G, "Sari la #N"): where an "Up next" list can come from.
+  - **E Coada**: the queue YouTube Music publishes on its media session (`getQueue`), and `skipToQueueItem`.
+  - **F Playlist**: a playlist's songs, through the official YouTube Data API when a key is given, else through
+    YouTube Music's internal interface; a song is started with `playFromUri` (`watch?v=ID&list=PL...`).
+  - **G Sugestii**: YouTube Music's own suggestions (its radio) for the current song, through its internal
+    interface (unofficial, read only); a song is started with `playFromUri` (`watch?v=ID&list=RDAMVM...`).
+
+## Building on Linux without the Android SDK
+
+`build-linux.sh`: compiles against Robolectric's `android-all` (Maven Central), dexes with `dalvik-dx`, writes the binary
+manifest with `pyaxml` and signs (v2) with `apksig` 2.3.0. `TOOLS` is the folder with those jars and the small `Sign`
+class (see the script). The key (`release.p12`) is made on the first build and is not in the repo: an APK built with
+another key cannot update this one (uninstall first).

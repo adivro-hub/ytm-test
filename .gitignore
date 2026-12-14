@@ -1,4 +1,5 @@
 build/
 debug.keystore
+*.p12
 ytm-test.apk
 *.idsig

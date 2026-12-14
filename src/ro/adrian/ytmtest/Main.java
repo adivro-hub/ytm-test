@@ -10,6 +10,7 @@ import android.content.pm.ResolveInfo;
 import android.media.MediaMetadata;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -42,7 +43,11 @@ import java.util.Locale;
 public class Main extends Activity {
     static final String YTM = "com.google.android.apps.youtube.music";
     TextView log;
-    EditText query;
+    EditText query, listField, keyField, nField;
+    /** 0.3: the last list shown (queue, playlist or suggestions): what "Sari la #N" plays. */
+    String listKind = "";
+    final List<String[]> list = new ArrayList<>();   // {queueId or videoId, title, artist}
+    String listSeed = "";
     MediaBrowser browser;
     MediaController controller;
     Messenger service, callbacks;
@@ -59,6 +64,26 @@ public class Main extends Activity {
         query.setHint("Cautare (ex. Coldplay Yellow)");
         query.setText("Coldplay Yellow");
         root.addView(query);
+        // 0.3 (test 0c): the Up next list from three sources
+        listField = new EditText(this);
+        listField.setHint("Link playlist (music.youtube.com/playlist?list=...)");
+        listField.setSingleLine(true);
+        root.addView(listField);
+        LinearLayout kr = row(root);
+        keyField = new EditText(this);
+        keyField.setHint("Cheie YouTube Data API (optional)");
+        keyField.setSingleLine(true);
+        kr.addView(keyField, new LinearLayout.LayoutParams(0, -2, 3f));
+        nField = new EditText(this);
+        nField.setHint("N");
+        nField.setText("3");
+        nField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        kr.addView(nField, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout r4 = row(root);
+        btn(r4, "E Coada", v -> queue());
+        btn(r4, "F Playlist", v -> playlist());
+        btn(r4, "G Sugestii", v -> suggestions());
+        btn(r4, "Sari la #N", v -> jump());
         LinearLayout r0 = row(root), r1 = row(root), r2 = row(root), r3 = row(root);
         // 0.2 (test 0b): YouTube Music refused the MediaBrowser connection; its media session through notification access
         btn(r0, "A Acces notif.", v -> startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
@@ -82,7 +107,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.2, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.3, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -133,6 +158,7 @@ public class Main extends Activity {
             controller.registerCallback(new MediaController.Callback() {
                 @Override public void onPlaybackStateChanged(PlaybackState s) { w("stare: " + st(s)); }
                 @Override public void onMetadataChanged(MediaMetadata m) { w("melodie: " + meta(m)); }
+                @Override public void onQueueChanged(List<MediaSession.QueueItem> q) { w("coada s-a schimbat: " + (q == null ? "null" : q.size() + " melodii")); }
             }, ui);
             w("SESIUNE YTM gasita. Acum merg Pauza / Play / Urmatoarea / 4 Play cautare / D playFromUri");
             state();
@@ -292,6 +318,7 @@ public class Main extends Activity {
         if ((acts & PlaybackState.ACTION_PAUSE) != 0) a += " pause";
         if ((acts & PlaybackState.ACTION_PLAY_FROM_URI) != 0) a += " fromUri";
         if ((acts & PlaybackState.ACTION_SEEK_TO) != 0) a += " seek";
+        if ((acts & PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM) != 0) a += " skipToQueueItem";
         return "state=" + s.getState() + (s.getErrorMessage() != null ? " eroare=\"" + s.getErrorMessage() + "\"" : "") + " actiuni:" + a;
     }
 
@@ -300,7 +327,8 @@ public class Main extends Activity {
         String t = m.getString(MediaMetadata.METADATA_KEY_TITLE), ar = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
         boolean art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) != null || m.getBitmap(MediaMetadata.METADATA_KEY_ART) != null;
         String uri = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
-        return t + " / " + ar + (art ? " [coperta]" : "") + (uri != null ? " [coperta uri]" : "");
+        String id = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+        return t + " / " + ar + (art ? " [coperta]" : "") + (uri != null ? " [coperta uri]" : "") + (id != null ? " id=" + cut(id) : "");
     }
 
     String bundle(Bundle b) {
@@ -311,6 +339,210 @@ public class Main extends Activity {
     }
 
     String cut(String s) { return s == null ? "null" : s.length() > 40 ? s.substring(0, 40) + "..." : s; }
+
+
+    // ---------------- 0.3 (test 0c): where the Up next list can come from ----------------
+
+    /** Source 1: the queue YouTube Music publishes on its media session (what Android Auto's queue screen would use). */
+    void queue() {
+        if (!ok()) return;
+        List<MediaSession.QueueItem> q = controller.getQueue();
+        PlaybackState s = controller.getPlaybackState();
+        w("E COADA: titlu=" + controller.getQueueTitle() + ", melodia activa id=" + (s == null ? "-" : s.getActiveQueueItemId())
+            + ", skipToQueueItem " + (s != null && (s.getActions() & PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM) != 0 ? "DA" : "nu"));
+        if (q == null) { w("! E: YouTube Music NU publica coada (getQueue = null)"); return; }
+        w("E: " + q.size() + " melodii in coada");
+        list.clear(); listKind = "coada"; listSeed = "";
+        int i = 0;
+        for (MediaSession.QueueItem it : q) {
+            String t = String.valueOf(it.getDescription().getTitle()), a = String.valueOf(it.getDescription().getSubtitle());
+            list.add(new String[] { String.valueOf(it.getQueueId()), t, a });
+            if (i < 15) w("  #" + (i + 1) + "  " + t + " / " + a + "  qid=" + it.getQueueId() + (s != null && s.getActiveQueueItemId() == it.getQueueId() ? "  <- acum" : ""));
+            i++;
+        }
+    }
+
+    /** Source 2: a playlist read through the official YouTube Data API (with a key), else through the internal one. */
+    void playlist() {
+        final String pl = playlistId();
+        if (pl == null) { w("! F: pune un link de playlist (…list=PL…) in campul de playlist"); return; }
+        final String key = keyField.getText().toString().trim();
+        w("F PLAYLIST " + pl + (key.isEmpty() ? " (fara cheie: prin interfata interna)" : " (API oficial)"));
+        new Thread(() -> {
+            try {
+                list.clear(); listKind = "playlist"; listSeed = pl;
+                if (!key.isEmpty()) {
+                    String u = "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&maxResults=15&playlistId="
+                        + java.net.URLEncoder.encode(pl, "UTF-8") + "&key=" + java.net.URLEncoder.encode(key, "UTF-8");
+                    org.json.JSONObject r = new org.json.JSONObject(http("GET", u, null));
+                    org.json.JSONArray items = r.optJSONArray("items");
+                    if (items == null) { w("! F: raspuns fara items: " + cut(r.toString())); return; }
+                    for (int i = 0; i < items.length(); i++) {
+                        org.json.JSONObject sn = items.getJSONObject(i).getJSONObject("snippet");
+                        list.add(new String[] { items.getJSONObject(i).getJSONObject("contentDetails").optString("videoId"),
+                            sn.optString("title"), sn.optString("videoOwnerChannelTitle") });
+                    }
+                    w("F: total in playlist " + r.optJSONObject("pageInfo"));
+                } else {
+                    org.json.JSONObject b = ctx();
+                    b.put("playlistId", pl);
+                    panel(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())));
+                }
+                show("F");
+            } catch (Exception e) { w("! F: " + e); }
+        }).start();
+    }
+
+    /** Source 3: YouTube Music's own suggestions (radio) for the current song, through its internal interface (read only). */
+    void suggestions() {
+        new Thread(() -> {
+            try {
+                String id = null, typed = query.getText().toString().trim();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").matcher(typed);
+                if (m.find()) id = m.group(1);
+                if (id == null && controller != null && controller.getMetadata() != null) {
+                    MediaMetadata md = controller.getMetadata();
+                    String mid = md.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+                    w("G: melodia curenta: " + meta(md));
+                    if (mid != null && mid.matches("[A-Za-z0-9_-]{11}")) id = mid;
+                    else {
+                        String q = md.getString(MediaMetadata.METADATA_KEY_TITLE) + " " + md.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                        id = searchSong(q);
+                    }
+                }
+                if (id == null) id = searchSong(typed.isEmpty() ? "Coldplay Yellow" : typed);
+                if (id == null) { w("! G: n-am gasit melodia de pornire"); return; }
+                w("G SUGESTII pentru " + id);
+                org.json.JSONObject b = ctx();
+                b.put("videoId", id);
+                b.put("playlistId", "RDAMVM" + id);
+                b.put("isAudioOnly", true);
+                list.clear(); listKind = "sugestii"; listSeed = "RDAMVM" + id;
+                panel(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())));
+                show("G");
+            } catch (Exception e) { w("! G: " + e); }
+        }).start();
+    }
+
+    /** Plays item #N of the last list: skipToQueueItem for the queue, playFromUri (video + list) for the others. */
+    void jump() {
+        int n;
+        try { n = Integer.parseInt(nField.getText().toString().trim()); } catch (Exception e) { n = 1; }
+        if (list.isEmpty()) { w("! intai E, F sau G"); return; }
+        if (n < 1 || n > list.size()) { w("! N intre 1 si " + list.size()); return; }
+        if (!ok()) return;
+        String[] it = list.get(n - 1);
+        if ("coada".equals(listKind)) {
+            w("skipToQueueItem #" + n + " qid=" + it[0] + " (" + it[1] + ")");
+            controller.getTransportControls().skipToQueueItem(Long.parseLong(it[0]));
+        } else {
+            String u = "https://music.youtube.com/watch?v=" + it[0] + "&list=" + listSeed;
+            w("playFromUri #" + n + " (" + it[1] + "): " + u);
+            controller.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle());
+        }
+    }
+
+    static final String INNER = "https://music.youtube.com/youtubei/v1/";
+
+    org.json.JSONObject ctx() throws org.json.JSONException {
+        org.json.JSONObject c = new org.json.JSONObject();
+        c.put("clientName", "WEB_REMIX");
+        c.put("clientVersion", "1.20241211.01.00");
+        c.put("hl", "en");
+        c.put("gl", "RO");
+        org.json.JSONObject x = new org.json.JSONObject();
+        x.put("client", c);
+        org.json.JSONObject b = new org.json.JSONObject();
+        b.put("context", x);
+        return b;
+    }
+
+    /** The first song (videoId) found for a text, through the internal search (songs filter). */
+    String searchSong(String q) throws Exception {
+        org.json.JSONObject b = ctx();
+        b.put("query", q);
+        b.put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA==");
+        String id = firstKey(new org.json.JSONObject(http("POST", INNER + "search?prettyPrint=false", b.toString())), "videoId");
+        w("cautare interna \"" + q + "\" -> " + id);
+        return id;
+    }
+
+    /** The songs of a watch-next panel (playlistPanelVideoRenderer, wherever they are in the answer). */
+    void panel(Object o) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            org.json.JSONObject r = j.optJSONObject("playlistPanelVideoRenderer");
+            if (r != null) {
+                list.add(new String[] { r.optString("videoId"), runs(r.optJSONObject("title")),
+                    runs(r.optJSONObject("shortBylineText")) + "  " + runs(r.optJSONObject("lengthText")) });
+                return;
+            }
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) panel(j.get(k.next()));
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) panel(a.get(i));
+        }
+    }
+
+    String runs(org.json.JSONObject t) {
+        if (t == null) return "";
+        org.json.JSONArray r = t.optJSONArray("runs");
+        if (r == null) return t.optString("simpleText");
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < r.length(); i++) s.append(r.optJSONObject(i).optString("text"));
+        return s.toString();
+    }
+
+    String firstKey(Object o, String key) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            if (j.has(key) && j.get(key) instanceof String) return j.getString(key);
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) { String r = firstKey(j.get(k.next()), key); if (r != null) return r; }
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) { String r = firstKey(a.get(i), key); if (r != null) return r; }
+        }
+        return null;
+    }
+
+    void show(String tag) {
+        w(tag + ": " + list.size() + " melodii (" + listKind + ")");
+        for (int i = 0; i < Math.min(15, list.size()); i++) w("  #" + (i + 1) + "  " + list.get(i)[1] + " / " + list.get(i)[2]);
+        if (!list.isEmpty()) w(tag + ": acum pune N si apasa \"Sari la #N\" (cu sesiunea B gasita)");
+    }
+
+    String http(String method, String url, String body) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setRequestMethod(method);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+        if (url.startsWith(INNER)) { c.setRequestProperty("Origin", "https://music.youtube.com"); c.setRequestProperty("Referer", "https://music.youtube.com/"); }
+        if (body != null) {
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+        }
+        int code = c.getResponseCode();
+        java.io.InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while (in != null && (n = in.read(buf)) > 0) o.write(buf, 0, n);
+        String s = o.toString("UTF-8");
+        if (code >= 400) throw new Exception("HTTP " + code + ": " + cut(s.replace('\n', ' ')));
+        return s;
+    }
+
+    String playlistId() {
+        String t = listField.getText().toString().trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("list=([A-Za-z0-9_-]+)").matcher(t);
+        if (m.find()) return m.group(1);
+        if (t.matches("[A-Za-z0-9_-]{12,}")) return t;
+        return null;
+    }
 
     void copy() {
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("YTM test", log.getText()));
