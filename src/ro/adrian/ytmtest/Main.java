@@ -80,26 +80,26 @@ public class Main extends Activity {
         nField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         kr.addView(nField, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout r4 = row(root);
-        btn(r4, "E Coada", v -> queue());
-        btn(r4, "F Playlist", v -> playlist());
-        btn(r4, "G Sugestii", v -> suggestions());
-        btn(r4, "Sari la #N", v -> jump());
+        btn(r4, "E Coada", new View.OnClickListener() { public void onClick(View v) { queue(); } });
+        btn(r4, "F Playlist", new View.OnClickListener() { public void onClick(View v) { playlist(); } });
+        btn(r4, "G Sugestii", new View.OnClickListener() { public void onClick(View v) { suggestions(); } });
+        btn(r4, "Sari la #N", new View.OnClickListener() { public void onClick(View v) { jump(); } });
         LinearLayout r0 = row(root), r1 = row(root), r2 = row(root), r3 = row(root);
         // 0.2 (test 0b): YouTube Music refused the MediaBrowser connection; its media session through notification access
-        btn(r0, "A Acces notif.", v -> startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")));
-        btn(r0, "B Sesiune YTM", v -> session());
-        btn(r0, "C Link", v -> link());
-        btn(r0, "D playFromUri", v -> fromUri());
-        btn(r1, "1 Conecteaza", v -> connect());
-        btn(r1, "2 Radacina", v -> browseRoot());
-        btn(r1, "3 Cauta", v -> search());
-        btn(r2, "4 Play cautare", v -> playFromSearch());
-        btn(r2, "5 Play primul", v -> playFirst());
-        btn(r2, "Stare", v -> state());
-        btn(r3, "Pauza", v -> { if (ok()) controller.getTransportControls().pause(); });
-        btn(r3, "Play", v -> { if (ok()) controller.getTransportControls().play(); });
-        btn(r3, "Urmatoarea", v -> { if (ok()) controller.getTransportControls().skipToNext(); });
-        btn(r3, "Copiaza log", v -> copy());
+        btn(r0, "A Acces notif.", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } });
+        btn(r0, "B Sesiune YTM", new View.OnClickListener() { public void onClick(View v) { session(); } });
+        btn(r0, "C Link", new View.OnClickListener() { public void onClick(View v) { link(); } });
+        btn(r0, "D playFromUri", new View.OnClickListener() { public void onClick(View v) { fromUri(); } });
+        btn(r1, "1 Conecteaza", new View.OnClickListener() { public void onClick(View v) { connect(); } });
+        btn(r1, "2 Radacina", new View.OnClickListener() { public void onClick(View v) { browseRoot(); } });
+        btn(r1, "3 Cauta", new View.OnClickListener() { public void onClick(View v) { search(); } });
+        btn(r2, "4 Play cautare", new View.OnClickListener() { public void onClick(View v) { playFromSearch(); } });
+        btn(r2, "5 Play primul", new View.OnClickListener() { public void onClick(View v) { playFirst(); } });
+        btn(r2, "Stare", new View.OnClickListener() { public void onClick(View v) { state(); } });
+        btn(r3, "Pauza", new View.OnClickListener() { public void onClick(View v) { if (ok()) controller.getTransportControls().pause(); } });
+        btn(r3, "Play", new View.OnClickListener() { public void onClick(View v) { if (ok()) controller.getTransportControls().play(); } });
+        btn(r3, "Urmatoarea", new View.OnClickListener() { public void onClick(View v) { if (ok()) controller.getTransportControls().skipToNext(); } });
+        btn(r3, "Copiaza log", new View.OnClickListener() { public void onClick(View v) { copy(); } });
         log = new TextView(this);
         log.setTextSize(12);
         log.setTextIsSelectable(true);
@@ -131,7 +131,7 @@ public class Main extends Activity {
 
     void w(String s) {
         final String line = hms.format(new Date()) + "  " + s + "\n";
-        ui.post(() -> log.append(line));
+        ui.post(new Runnable() { public void run() { log.append(line); } });
         android.util.Log.i("YTMtest", s);
     }
 
@@ -261,7 +261,7 @@ public class Main extends Activity {
         Bundle d = new Bundle();
         d.putString("data_search_query", q);
         d.putBundle("data_search_extras", new Bundle());
-        d.putParcelable("data_result_receiver", new ResultReceiver(Main.class.getClassLoader(), (code, data) -> {
+        d.putParcelable("data_result_receiver", new ResultReceiver(Main.class.getClassLoader(), new ResultReceiver.Listener() { public void onResult(int code, Bundle data) {
             if (code != 0 || data == null) { w("! CAUTAREA a esuat: cod " + code + ", " + bundle(data)); return; }
             ArrayList<Parcelable> items;
             try { items = data.getParcelableArrayList("search_results"); }
@@ -276,7 +276,7 @@ public class Main extends Activity {
                 if (n++ < 12) w("  " + (it.playable() ? "[play] " : "") + (it.browsable() ? "[dir] " : "") + it.description.getTitle() + " / " + it.description.getSubtitle() + "  id=" + cut(it.description.getMediaId()));
                 if (it.playable() && firstPlayable == null) firstPlayable = it.description.getMediaId();
             }
-        }));
+        }}));
         send(8, d);   // CLIENT_MSG_SEARCH
     }
 
@@ -368,7 +368,7 @@ public class Main extends Activity {
         if (pl == null) { w("! F: pune un link de playlist (…list=PL…) in campul de playlist"); return; }
         final String key = keyField.getText().toString().trim();
         w("F PLAYLIST " + pl + (key.isEmpty() ? " (fara cheie: prin interfata interna)" : " (API oficial)"));
-        new Thread(() -> {
+        new Thread(new Runnable() { public void run() {
             try {
                 list.clear(); listKind = "playlist"; listSeed = pl;
                 if (!key.isEmpty()) {
@@ -390,12 +390,12 @@ public class Main extends Activity {
                 }
                 show("F");
             } catch (Exception e) { w("! F: " + e); }
-        }).start();
+        }}).start();
     }
 
     /** Source 3: YouTube Music's own suggestions (radio) for the current song, through its internal interface (read only). */
     void suggestions() {
-        new Thread(() -> {
+        new Thread(new Runnable() { public void run() {
             try {
                 String id = null, typed = query.getText().toString().trim();
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").matcher(typed);
@@ -421,7 +421,7 @@ public class Main extends Activity {
                 panel(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())));
                 show("G");
             } catch (Exception e) { w("! G: " + e); }
-        }).start();
+        }}).start();
     }
 
     /** Plays item #N of the last list: skipToQueueItem for the queue, playFromUri (video + list) for the others. */

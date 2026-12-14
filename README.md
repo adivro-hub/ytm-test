@@ -22,5 +22,5 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
 
 `build-linux.sh`: compiles against Robolectric's `android-all` (Maven Central), dexes with `dalvik-dx`, writes the binary
 manifest with `pyaxml` and signs (v2) with `apksig` 2.3.0. `TOOLS` is the folder with those jars and the small `Sign`
-class (see the script). The key (`release.p12`) is made on the first build and is not in the repo: an APK built with
+class (see the script). dx does not convert Java lambdas for Android, so the code uses anonymous classes (the script stops if a lambda gets in). The key (`release.p12`) is made on the first build and is not in the repo: an APK built with
 another key cannot update this one (uninstall first).

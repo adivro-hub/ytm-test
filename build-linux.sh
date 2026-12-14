@@ -12,6 +12,8 @@ a = pyaxml.AXML(); a.from_xml(ET.parse('AndroidManifest.xml').getroot())
 open('build/AndroidManifest.xml','wb').write(a.pack())"
 javac -nowarn -source 8 -target 8 -cp "$AJ" -d build/classes $(find src -name "*.java") 2>&1 | grep -v "^Picked up\|warning: \[options\]\|^[0-9] warning" || true
 java -cp "$T/dalvik-dx-16.0.1.jar" com.android.dx.command.Main --dex --min-sdk-version=26 --output=build/classes.dex build/classes 2>&1 | grep -v "^Picked up" || true
+# dx turns Java lambdas into invoke-custom + LambdaMetafactory, which Android does not have (crash on start): no lambdas
+if grep -q LambdaMetafactory build/classes.dex; then echo "lambdas in the code: use anonymous classes"; exit 1; fi
 python3 -c "
 import zipfile
 z = zipfile.ZipFile('build/unsigned.apk','w',zipfile.ZIP_DEFLATED)
