@@ -19,6 +19,9 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
     interface (unofficial, read only); a song is started with `playFromUri` (`watch?v=ID&list=RDAMVM...`).
   0.3.3 result: YouTube Music publishes its real Up next queue (25 songs) but not skipToQueueItem; the internal suggestions work too.
 - **0.3.4**: "Sari la #N" on the queue = "next" N-1 times (keeps the queue); "H #N id" starts a queue item with playFromMediaId; the queue items' media ids are logged.
+  Result: "next" x N reaches the song and keeps the queue (about 0.6 s a step). Queue items carry no media id, uri or
+  extras, so H cannot work, and there is no "previous" action: only songs after the current one can be reached this way.
+  F without a key read a 34-song playlist; `watch?v=ID&list=PL...` started song #4 with the playlist as the queue.
 
 ## Building on Linux without the Android SDK
 
