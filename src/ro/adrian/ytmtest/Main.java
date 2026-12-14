@@ -116,7 +116,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.5.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.5.2, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -668,24 +668,103 @@ public class Main extends Activity {
         synchronized (o) { o.write(b); o.flush(); }
     }
 
+    volatile String carFound = null;
+
+    java.net.Socket tryCar(String host, android.net.Network n, int ms) throws Exception {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            if (n != null) n.bindSocket(s);
+            s.connect(new java.net.InetSocketAddress(host, CAR_PORT), ms);
+            return s;
+        } catch (Exception e) { try { s.close(); } catch (Exception e2) { } throw e; }
+    }
+
+    static String shortErr(Exception e) {
+        String m = String.valueOf(e.getMessage());
+        int i = m.lastIndexOf(": ");
+        return i > 0 && i < m.length() - 2 ? m.substring(i + 2) : m;
+    }
+
+    /** The Wi-Fi's gateway (the head unit on its own hotspot), null without one. */
+    String wifiGateway() {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            int g = wm.getDhcpInfo().gateway;
+            if (g != 0) return (g & 0xff) + "." + ((g >> 8) & 0xff) + "." + ((g >> 16) & 0xff) + "." + ((g >> 24) & 0xff);
+        } catch (Exception e) { }
+        return null;
+    }
+
+    /**
+     * 0.5.2: the car's Wi-Fi belongs to Android Auto (0.5.1: ENETUNREACH for other apps), but the head unit is also a
+     * client of the phone's hotspot (its internet): look for port 8766 there. Order: the IP typed in; the last one found;
+     * the car's Wi-Fi gateway (bound to that network); every address of the phone's other local networks (/24).
+     */
+    java.net.Socket openCar() throws Exception {
+        String typed = carField.getText().toString().trim();
+        if (!typed.isEmpty()) return tryCar(typed, null, 4000);
+        StringBuilder errs = new StringBuilder();
+        String f = carFound;
+        if (f != null) {
+            try { return tryCar(f, null, 2000); } catch (Exception e) { errs.append(f).append(": ").append(shortErr(e)).append("; "); carFound = null; }
+        }
+        android.net.Network wn = wifiNetwork();
+        String gw = wifiGateway();
+        if (gw == null) gw = CAR_DEFAULT;
+        try { return tryCar(gw, wn, 2500); } catch (Exception e) { errs.append("wifi ").append(gw).append(": ").append(shortErr(e)).append("; "); }
+        final java.util.concurrent.atomic.AtomicReference<String> hit = new java.util.concurrent.atomic.AtomicReference<>();
+        StringBuilder where = new StringBuilder();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(64);
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                String name = ni.getName();
+                if (!ni.isUp() || ni.isLoopback() || name.startsWith("rmnet") || name.startsWith("ccmni") || name.equals("wlan0") || name.startsWith("dummy") || name.startsWith("tun")) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (!(a instanceof java.net.Inet4Address) || !a.isSiteLocalAddress()) continue;
+                    byte[] b = a.getAddress();
+                    final String pre = (b[0] & 0xff) + "." + (b[1] & 0xff) + "." + (b[2] & 0xff) + ".";
+                    final int own = b[3] & 0xff;
+                    where.append(name).append(' ').append(pre).append("x ");
+                    for (int k = 1; k < 255; k++) {
+                        if (k == own) continue;
+                        final String ip = pre + k;
+                        pool.submit(new Runnable() { public void run() {
+                            if (hit.get() != null) return;
+                            java.net.Socket t = new java.net.Socket();
+                            try { t.connect(new java.net.InetSocketAddress(ip, CAR_PORT), 800); hit.compareAndSet(null, ip); }
+                            catch (Exception e) { }
+                            try { t.close(); } catch (Exception e) { }
+                        } });
+                    }
+                }
+            }
+        } finally {
+            pool.shutdown();
+            pool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        String ip = hit.get();
+        if (ip != null) {
+            carFound = ip;
+            w("MASINA: gasita la " + ip + " (cautare in " + where.toString().trim() + ")");
+            return tryCar(ip, null, 3000);
+        }
+        throw new Exception(errs + "cautat in: " + (where.length() > 0 ? where.toString().trim() : "nicio alta retea locala (hotspot oprit?)"));
+    }
+
     void carLoop() {
         while (carOn) {
-            String host = carHost();
-            java.net.Socket s = new java.net.Socket();
+            java.net.Socket s = null;
+            String host = "?";
             try {
-                // 0.5.1: the car's Wi-Fi has no internet, so Android sends everything over mobile data (0.5: "from
-                // 10.137.x.x" = rmnet0) unless the socket is bound to the Wi-Fi network itself
-                android.net.Network wn = wifiNetwork();
-                if (wn != null) wn.bindSocket(s);
-                else if (!"fara wifi".equals(carLastErr)) { w("! MASINA: nu gasesc reteaua Wi-Fi (telefonul e pe Wi-Fi-ul masinii?)"); carLastErr = "fara wifi"; }
-                s.connect(new java.net.InetSocketAddress(host, CAR_PORT), 4000);
+                s = openCar();
+                host = s.getInetAddress().getHostAddress();
                 s.setTcpNoDelay(true);
                 carSock = s;
                 carLastErr = "";
                 w("MASINA: conectat la " + host + ":" + CAR_PORT);
                 final java.io.OutputStream o = s.getOutputStream();
                 org.json.JSONObject hello = new org.json.JSONObject();
-                hello.put("app", "ytm-test"); hello.put("v", "0.5.1"); hello.put("model", android.os.Build.MODEL);
+                hello.put("app", "ytm-test"); hello.put("v", "0.5.2"); hello.put("model", android.os.Build.MODEL);
                 carSend(o, new org.json.JSONObject().put("hello", hello));
                 final java.net.Socket fs = s;
                 // the car's commands: the same as the 0.4 server's /cmd
@@ -717,11 +796,11 @@ public class Main extends Activity {
                 }
                 if (carOn) w("MASINA: legatura inchisa, reincerc");
             } catch (Exception e) {
-                String m = host + ": " + e.getMessage();
-                if (carOn && !m.equals(carLastErr)) w("! MASINA " + m + " (reincerc la 3 s)");
-                carLastErr = m;
+                String m = e.getMessage();
+                if (carOn && !String.valueOf(m).equals(carLastErr)) w("! MASINA " + m + " (reincerc la 3 s)");
+                carLastErr = String.valueOf(m);
             }
-            try { s.close(); } catch (Exception e) { }
+            if (s != null) try { s.close(); } catch (Exception e) { }
             carSock = null;
             if (carOn) try { Thread.sleep(3000); } catch (InterruptedException e) { }
         }

@@ -33,6 +33,9 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   `{"done": {"id", "ok", "err"}}`. The car's address: the one typed in, else the Wi-Fi gateway, else 172.16.222.97.
   0.5.1: the socket is bound to the Wi-Fi network (`Network.bindSocket`): the car's Wi-Fi has no internet, so Android
   sent the connection over mobile data (0.5 in the car: "from 10.137.x.x", timeouts).
+  0.5.2: bound to the car's Wi-Fi it got `ENETUNREACH`: that network belongs to Android Auto. The head unit is also a
+  client of the phone's hotspot (its internet), so the phone now looks for port 8766 there too: the IP typed in, the
+  last one found, the car's Wi-Fi gateway, then every address of the phone's other local networks (/24, 64 at a time).
 
 ## Building on Linux without the Android SDK
 
