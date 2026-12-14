@@ -121,7 +121,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.7, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.7.1, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -546,16 +546,17 @@ public class Main extends Activity {
             List<MediaSession.QueueItem> q = c.getQueue();
             int from = activeIndex(c, q);
             if (q == null || from < 0 || to <= from || to >= q.size()) { w(tag + ": #" + (to + 1) + " nu e dupa melodia curenta (#" + (from + 1) + ")"); return; }
-            long targetId = q.get(to).getQueueId();
             String targetTitle = String.valueOf(q.get(to).getDescription().getTitle());
             if (to - from > 1) {
                 am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0);
                 muted = true;
             }
-            while (System.currentTimeMillis() - t0 < 30000) {
-                PlaybackState s = c.getPlaybackState();
-                if (s != null && s.getActiveQueueItemId() == targetId) break;
+            // 0.7.1: exactly (to - from) "next"s; 0.7 waited for the target's queue id, which YouTube Music changes when
+            // it moves (the queue is renumbered), so it skipped to the end of the queue. Stops early on the target's title.
+            int need = to - from;
+            for (int k = 0; k < need && System.currentTimeMillis() - t0 < 15000; k++) {
                 String before = nowTitle(c);
+                PlaybackState s = c.getPlaybackState();
                 long ab = s == null ? -1 : s.getActiveQueueItemId();
                 c.getTransportControls().skipToNext();
                 steps++;
@@ -566,9 +567,11 @@ public class Main extends Activity {
                     PlaybackState s2 = c.getPlaybackState();
                     if ((s2 != null && s2.getActiveQueueItemId() != ab) || !nowTitle(c).equals(before)) break;
                 }
+                if (nowTitle(c).equals(targetTitle)) break;
             }
+            Thread.sleep(150);
+            boolean ok = nowTitle(c).equals(targetTitle);
             PlaybackState s = c.getPlaybackState();
-            boolean ok = s != null && s.getActiveQueueItemId() == targetId;
             w(tag + ": " + (ok ? "ajuns la " : "NU am ajuns la ") + "#" + (to + 1) + " (" + targetTitle + ") in " + (System.currentTimeMillis() - t0) + " ms, " + steps + " x next" + (muted ? ", fara sunet intre timp" : ""));
         } catch (Exception e) { w("! " + tag + ": " + e); }
         finally {
@@ -961,7 +964,7 @@ public class Main extends Activity {
         try {
             final java.io.OutputStream o = s.getOutputStream();
             org.json.JSONObject hello = new org.json.JSONObject();
-            hello.put("app", "ytm-test"); hello.put("v", "0.7"); hello.put("model", android.os.Build.MODEL);
+            hello.put("app", "ytm-test"); hello.put("v", "0.7.1"); hello.put("model", android.os.Build.MODEL);
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             // the car's commands: the same as the 0.4 server's /cmd

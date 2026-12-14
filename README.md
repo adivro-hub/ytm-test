@@ -45,6 +45,8 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
     queue item: is there a video id or a list id anywhere?
   - **J Rapid #N**: "next" until queue item #N (as E numbers it), the music stream muted meanwhile, each "next" as soon
     as YouTube Music moved (not every 600 ms). The car's "jump" uses this now.
+    0.7.1: 0.7 waited for the target's queue id, which changes as the queue moves, and skipped to the end of the queue;
+    now exactly (target - current) "next"s, stopping early on the target's title.
   - **K Direct #N**: item #N's video id from the internal search (title + artist), then `playFromUri`: the time it
     takes and how many of the old queue's next 10 songs stay.
 
