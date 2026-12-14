@@ -22,6 +22,10 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
   Result: "next" x N reaches the song and keeps the queue (about 0.6 s a step). Queue items carry no media id, uri or
   extras, so H cannot work, and there is no "previous" action: only songs after the current one can be reached this way.
   F without a key read a 34-song playlist; `watch?v=ID&list=PL...` started song #4 with the playlist as the queue.
+- **0.4** (test 0d, "Server masina"): a small HTTP server on port 8765 for the car's app (`av_muzica` in the private
+  x5-termene repo). Local network only, no password (a test): `GET /ping`, `/state` (now playing, the queue and the active
+  index), `/cmd?do=pause|play|next` and `/cmd?do=jump&n=<queue index>` ("next" until there, songs after the current one only).
+  The car asks, the phone answers: the head unit's firewall does not let the phone open a connection to it.
 
 ## Building on Linux without the Android SDK
 

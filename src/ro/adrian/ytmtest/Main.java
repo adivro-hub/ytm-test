@@ -79,6 +79,9 @@ public class Main extends Activity {
         nField.setText("3");
         nField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         kr.addView(nField, new LinearLayout.LayoutParams(0, -2, 1f));
+        // 0.4 (test 0d): the car's app (av_muzica) reads the queue from here and sends the commands
+        LinearLayout rs = row(root);
+        btn(rs, "Server masina (pornit / oprit)", new View.OnClickListener() { public void onClick(View v) { serverToggle(); } });
         LinearLayout r4 = row(root);
         btn(r4, "E Coada", new View.OnClickListener() { public void onClick(View v) { queue(); } });
         btn(r4, "F Playlist", new View.OnClickListener() { public void onClick(View v) { playlist(); } });
@@ -108,7 +111,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.3.4, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.4, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -599,5 +602,168 @@ public class Main extends Activity {
         Toast.makeText(this, "Log copiat", Toast.LENGTH_SHORT).show();
     }
 
-    @Override protected void onDestroy() { if (browser != null) browser.disconnect(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (browser != null) browser.disconnect();
+        java.net.ServerSocket ss = server;
+        server = null;
+        if (ss != null) try { ss.close(); } catch (Exception e) { }
+        super.onDestroy();
+    }
+
+    /* ---------------- 0.4: "Server masina" - the car asks, the phone answers (port 8765) ---------------- */
+    static final int PORT = 8765;
+    volatile java.net.ServerSocket server;
+    volatile String lastErr = "";
+    final java.util.HashSet<String> peers = new java.util.HashSet<>();
+    volatile int stateCount = 0;
+
+    void serverToggle() {
+        if (server != null) {
+            try { server.close(); } catch (Exception e) { }
+            server = null;
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            w("SERVER oprit");
+            return;
+        }
+        try {
+            final java.net.ServerSocket ss = new java.net.ServerSocket(PORT);
+            server = ss;
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            w("SERVER pornit, portul " + PORT + ". Adresele telefonului: " + ips());
+            w("Lasa YTM test deschis (ecranul ramane aprins). In masina: aplicatia Muzica pasager.");
+            new Thread(new Runnable() { public void run() {
+                while (!ss.isClosed()) {
+                    try {
+                        final java.net.Socket c = ss.accept();
+                        new Thread(new Runnable() { public void run() { serve(c); } }).start();
+                    } catch (Exception e) { if (!ss.isClosed()) w("! server: " + e); }
+                }
+            } }).start();
+        } catch (Exception e) { server = null; w("! serverul nu porneste: " + e); }
+    }
+
+    String ips() {
+        StringBuilder b = new StringBuilder();
+        try {
+            for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!n.isUp() || n.isLoopback()) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(n.getInetAddresses()))
+                    if (a instanceof java.net.Inet4Address) b.append(n.getName()).append(' ').append(a.getHostAddress()).append("  ");
+            }
+        } catch (Exception e) { b.append(e); }
+        return b.length() == 0 ? "niciuna (Wi-Fi oprit?)" : b.toString().trim();
+    }
+
+    void serve(java.net.Socket c) {
+        try {
+            c.setSoTimeout(5000);
+            java.net.InetAddress from = c.getInetAddress();
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+            String line = in.readLine();
+            for (int i = 0; i < 50; i++) { String h = in.readLine(); if (h == null || h.isEmpty()) break; }
+            String path = "/";
+            if (line != null) { String[] p = line.split(" "); if (p.length > 1) path = p[1]; }
+            int code = 200;
+            String body;
+            if (!(from.isSiteLocalAddress() || from.isLinkLocalAddress() || from.isLoopbackAddress())) { code = 403; body = "{\"err\":\"doar din reteaua locala\"}"; }
+            else {
+                String peer = from.getHostAddress();
+                boolean fresh;
+                synchronized (peers) { fresh = peers.add(peer); }
+                if (fresh) w("SERVER: prima cerere de la " + peer + " (" + path + ")");
+                body = route(path);
+            }
+            byte[] b = body.getBytes("UTF-8");
+            java.io.OutputStream o = c.getOutputStream();
+            o.write(("HTTP/1.1 " + code + (code == 200 ? " OK" : " Forbidden") + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: "
+                + b.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            o.write(b);
+            o.flush();
+        } catch (Exception e) { w("! cerere: " + e); }
+        finally { try { c.close(); } catch (Exception e) { } }
+    }
+
+    /** YouTube Music's session, looked up at every request (it can restart). */
+    MediaController ytm() {
+        try {
+            android.media.session.MediaSessionManager sm = (android.media.session.MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+            for (MediaController c : sm.getActiveSessions(new ComponentName(this, Listener.class)))
+                if (YTM.equals(c.getPackageName())) { lastErr = ""; return c; }
+            lastErr = "YouTube Music nu ruleaza: porneste o melodie";
+        } catch (SecurityException e) { lastErr = "YTM test nu are acces la notificari (butonul A)"; }
+        catch (Exception e) { lastErr = "sesiuni: " + e; }
+        return null;
+    }
+
+    int activeIndex(MediaController y, List<MediaSession.QueueItem> q) {
+        PlaybackState s = y.getPlaybackState();
+        if (s == null || q == null) return -1;
+        for (int i = 0; i < q.size(); i++) if (q.get(i).getQueueId() == s.getActiveQueueItemId()) return i;
+        return -1;
+    }
+
+    String route(String path) {
+        try {
+            String p = path, query = "";
+            int qm = path.indexOf('?');
+            if (qm >= 0) { p = path.substring(0, qm); query = path.substring(qm + 1); }
+            if (p.equals("/ping")) return "{\"app\":\"ytm-test\",\"v\":\"0.4\"}";
+            org.json.JSONObject r = new org.json.JSONObject();
+            r.put("v", "0.4");
+            final MediaController y = ytm();
+            if (p.equals("/state")) {
+                if ((++stateCount) % 200 == 1) w("SERVER: /state x" + stateCount);
+                r.put("session", y != null);
+                if (y == null) { r.put("err", lastErr); return r.toString(); }
+                MediaMetadata m = y.getMetadata();
+                PlaybackState s = y.getPlaybackState();
+                org.json.JSONObject now = new org.json.JSONObject();
+                now.put("t", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
+                now.put("a", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_ARTIST));
+                now.put("st", s == null ? 0 : s.getState());
+                r.put("now", now);
+                List<MediaSession.QueueItem> q = y.getQueue();
+                org.json.JSONArray qa = new org.json.JSONArray();
+                if (q != null) for (MediaSession.QueueItem it : q) {
+                    org.json.JSONArray e = new org.json.JSONArray();
+                    e.put(String.valueOf(it.getDescription().getTitle()));
+                    e.put(it.getDescription().getSubtitle() == null ? "" : String.valueOf(it.getDescription().getSubtitle()));
+                    qa.put(e);
+                }
+                r.put("q", qa);
+                r.put("act", activeIndex(y, q));
+                return r.toString();
+            }
+            if (p.equals("/cmd")) {
+                String what = "";
+                int n = -1;
+                for (String kv : query.split("&")) {
+                    if (kv.startsWith("do=")) what = kv.substring(3);
+                    if (kv.startsWith("n=")) try { n = Integer.parseInt(kv.substring(2)); } catch (Exception e) { }
+                }
+                if (y == null) { r.put("ok", false); r.put("err", lastErr); return r.toString(); }
+                final MediaController.TransportControls tc = y.getTransportControls();
+                if (what.equals("pause")) tc.pause();
+                else if (what.equals("play")) tc.play();
+                else if (what.equals("next")) tc.skipToNext();
+                else if (what.equals("jump")) {
+                    List<MediaSession.QueueItem> q = y.getQueue();
+                    int from = activeIndex(y, q);
+                    final int steps = n - from;
+                    if (from < 0 || n < 0 || q == null || n >= q.size() || steps <= 0) {
+                        w("MASINA: sari la #" + n + " refuzat (activa " + from + ")");
+                        r.put("ok", false); r.put("err", "doar inainte in coada (activa " + from + ", ceruta " + n + ")");
+                        return r.toString();
+                    }
+                    for (int k = 0; k < steps; k++) ui.postDelayed(new Runnable() { public void run() { tc.skipToNext(); } }, k * 600L);
+                    r.put("steps", steps);
+                } else { r.put("ok", false); r.put("err", "comanda necunoscuta"); return r.toString(); }
+                w("MASINA: " + what + (n >= 0 ? " #" + n : ""));
+                r.put("ok", true);
+                return r.toString();
+            }
+            r.put("err", "necunoscut: " + p);
+            return r.toString();
+        } catch (Exception e) { return "{\"err\":\"" + String.valueOf(e).replace("\"", "'") + "\"}"; }
+    }
 }
