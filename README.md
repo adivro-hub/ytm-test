@@ -12,6 +12,8 @@ mirror the parcel format of androidx's MediaItem and ResultReceiver, for the sea
 - **0.2** (buttons A-D): its media session through notification access: now playing, play / pause / next,
   `playFromSearch`, a `music.youtube.com/watch?v=` link, `playFromUri`. Works.
 - **0.3** (buttons E-G, "Sari la #N"): where an "Up next" list can come from.
+  0.3.3 result: YouTube Music publishes its real Up next queue (25 songs) but not skipToQueueItem; the internal suggestions work too.
+- **0.3.4**: "Sari la #N" on the queue = "next" N-1 times (keeps the queue); "H #N id" starts a queue item with playFromMediaId; the queue items' media ids are logged.
   - **E Coada**: the queue YouTube Music publishes on its media session (`getQueue`), and `skipToQueueItem`.
   - **F Playlist**: a playlist's songs, through the official YouTube Data API when a key is given, else through
     YouTube Music's internal interface; a song is started with `playFromUri` (`watch?v=ID&list=PL...`).

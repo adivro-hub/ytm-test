@@ -7,7 +7,7 @@ import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 
-/** 0.3.2: any crash is written to crash.txt; Start shows it on the next launch. */
+/** 0.3.4: any crash is written to crash.txt; Start shows it on the next launch. */
 public class App extends Application {
     @Override public void onCreate() {
         super.onCreate();
@@ -18,7 +18,7 @@ public class App extends Application {
                     StringWriter sw = new StringWriter();
                     e.printStackTrace(new PrintWriter(sw));
                     FileOutputStream o = new FileOutputStream(new File(getFilesDir(), "crash.txt"));
-                    o.write(("YTM test 0.3.3, thread " + t.getName() + "\n" + sw).getBytes("UTF-8"));
+                    o.write(("YTM test 0.3.4, thread " + t.getName() + "\n" + sw).getBytes("UTF-8"));
                     o.close();
                 } catch (Throwable ignored) { }
                 if (prev != null) prev.uncaughtException(t, e);

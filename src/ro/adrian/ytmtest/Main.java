@@ -84,6 +84,7 @@ public class Main extends Activity {
         btn(r4, "F Playlist", new View.OnClickListener() { public void onClick(View v) { playlist(); } });
         btn(r4, "G Sugestii", new View.OnClickListener() { public void onClick(View v) { suggestions(); } });
         btn(r4, "Sari la #N", new View.OnClickListener() { public void onClick(View v) { jump(); } });
+        btn(r4, "H #N id", new View.OnClickListener() { public void onClick(View v) { byMediaId(); } });
         LinearLayout r0 = row(root), r1 = row(root), r2 = row(root), r3 = row(root);
         // 0.2 (test 0b): YouTube Music refused the MediaBrowser connection; its media session through notification access
         btn(r0, "A Acces notif.", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } });
@@ -107,7 +108,7 @@ public class Main extends Activity {
         sv.addView(log);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        w("YTM test 0.3.3, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
+        w("YTM test 0.3.4, Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), " + android.os.Build.MODEL);
         try {
             w("YouTube Music: " + getPackageManager().getPackageInfo(YTM, 0).versionName);
         } catch (PackageManager.NameNotFoundException e) { w("YouTube Music NU e instalat"); }
@@ -355,9 +356,12 @@ public class Main extends Activity {
         list.clear(); listKind = "coada"; listSeed = "";
         int i = 0;
         for (MediaSession.QueueItem it : q) {
-            String t = String.valueOf(it.getDescription().getTitle()), a = String.valueOf(it.getDescription().getSubtitle());
-            list.add(new String[] { String.valueOf(it.getQueueId()), t, a });
+            android.media.MediaDescription d = it.getDescription();
+            String t = String.valueOf(d.getTitle()), a = String.valueOf(d.getSubtitle());
+            list.add(new String[] { String.valueOf(it.getQueueId()), t, a, d.getMediaId() });
             if (i < 15) w("  #" + (i + 1) + "  " + t + " / " + a + "  qid=" + it.getQueueId() + (s != null && s.getActiveQueueItemId() == it.getQueueId() ? "  <- acum" : ""));
+            // 0.3.4: what else YouTube Music puts in a queue item (is there a video id to start it directly?)
+            if (i < 3) w("      mediaId=" + d.getMediaId() + " uri=" + d.getMediaUri() + " extras=" + bundle(d.getExtras()));
             i++;
         }
     }
@@ -433,13 +437,59 @@ public class Main extends Activity {
         if (!ok()) return;
         String[] it = list.get(n - 1);
         if ("coada".equals(listKind)) {
-            w("skipToQueueItem #" + n + " qid=" + it[0] + " (" + it[1] + ")");
-            controller.getTransportControls().skipToQueueItem(Long.parseLong(it[0]));
+            // 0.3.4: YouTube Music does not offer skipToQueueItem; "next" (N - active) times keeps its queue
+            PlaybackState s = controller.getPlaybackState();
+            long act = s == null ? -1 : s.getActiveQueueItemId();
+            List<MediaSession.QueueItem> q = controller.getQueue();
+            int from = -1, to = -1;
+            if (q != null) for (int i = 0; i < q.size(); i++) {
+                if (q.get(i).getQueueId() == act) from = i;
+                if (String.valueOf(q.get(i).getQueueId()).equals(it[0])) to = i;
+            }
+            if (from < 0 || to < 0) { w("! #" + n + ": coada s-a schimbat, apasa din nou E (activ=" + from + ", tinta=" + to + ")"); return; }
+            final int steps = to - from;
+            if (steps <= 0) { w("! #" + n + " e inainte de melodia curenta (#" + (from + 1) + "): pentru asta incearca H"); return; }
+            w("SARI #" + n + " (" + it[1] + "): Urmatoarea x" + steps + " (de la #" + (from + 1) + ")");
+            final long t0 = System.currentTimeMillis();
+            for (int k = 0; k < steps; k++) {
+                final int kk = k;
+                ui.postDelayed(new Runnable() { public void run() {
+                    controller.getTransportControls().skipToNext();
+                    if (kk == steps - 1) ui.postDelayed(new Runnable() { public void run() { after("SARI", t0); } }, 2000);
+                } }, k * 600L);
+            }
         } else {
             String u = "https://music.youtube.com/watch?v=" + it[0] + "&list=" + listSeed;
             w("playFromUri #" + n + " (" + it[1] + "): " + u);
             controller.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle());
         }
+    }
+
+    /** 0.3.4: start queue item #N by its media id (playFromMediaId is offered): does the queue stay? */
+    void byMediaId() {
+        int n;
+        try { n = Integer.parseInt(nField.getText().toString().trim()); } catch (Exception e) { n = 1; }
+        if (!"coada".equals(listKind) || list.isEmpty()) { w("! H: intai E (coada)"); return; }
+        if (n < 1 || n > list.size()) { w("! N intre 1 si " + list.size()); return; }
+        if (!ok()) return;
+        String[] it = list.get(n - 1);
+        if (it[3] == null) { w("! H: #" + n + " nu are mediaId"); return; }
+        w("H playFromMediaId #" + n + " (" + it[1] + "): " + it[3]);
+        controller.getTransportControls().playFromMediaId(it[3], new Bundle());
+        final long t0 = System.currentTimeMillis();
+        ui.postDelayed(new Runnable() { public void run() { after("H", t0); } }, 2500);
+    }
+
+    /** After a jump: what plays now and where it is in the queue. */
+    void after(String tag, long t0) {
+        if (!ok()) return;
+        PlaybackState s = controller.getPlaybackState();
+        MediaMetadata m = controller.getMetadata();
+        List<MediaSession.QueueItem> q = controller.getQueue();
+        int pos = -1;
+        if (q != null && s != null) for (int i = 0; i < q.size(); i++) if (q.get(i).getQueueId() == s.getActiveQueueItemId()) pos = i;
+        w(tag + " dupa " + (System.currentTimeMillis() - t0) + " ms: canta " + (m == null ? "-" : m.getString(MediaMetadata.METADATA_KEY_TITLE))
+            + ", pozitia #" + (pos + 1) + " din " + (q == null ? 0 : q.size()) + (q != null && !q.isEmpty() ? ", prima din coada: " + q.get(0).getDescription().getTitle() : ""));
     }
 
     static final String INNER = "https://music.youtube.com/youtubei/v1/";
