@@ -11,6 +11,12 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.0.3** (Road 0.2.0): Share from YouTube (or any app, a YouTube link): pick Road in the share sheet and the video
+plays in the car's Road (Video + music): `{"share":{"yt":"<11-char id>"}}` (`Share.java`; the link's title is not
+sent or logged). The car's state now has the song's video id (`now.id`, from YouTube Music's media id) and the
+playlists' ids (`lists[].id`): Road's + on the Music page adds the song to Noi or Leila with the car's YouTube
+account. Not tried in the car yet.
+
 **1.0.2**: the phone as the car's keyboard (Road 0.1.11). When Road needs text (a search, a source, Jellyfin, IPTV, the
 AntenaPlay account, a message for Claude) and the phone is linked, the car sends `{"cmd":"ask","id","title","mask"}`;
 a notification "Masina cere: <title>" pops up: write in it (Enter sends), or tap it for a big field (`Type.java`).

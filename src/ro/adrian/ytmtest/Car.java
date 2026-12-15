@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.0.2";
+    static final String V = "1.0.3";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -191,6 +191,20 @@ public class Car extends Service {
     }
 
     volatile java.io.OutputStream carOut;
+
+    /** 1.0.3: a YouTube video shared from the phone (Share) played in the car's Road: {"share":{"yt":id}}. False
+     *  without a car accepted. The title is never sent nor logged. */
+    boolean sendShare(final String id) {
+        final java.io.OutputStream o = carOut;
+        if (o == null) return false;
+        new Thread(new Runnable() { public void run() {
+            try {
+                carSend(o, new org.json.JSONObject().put("share", new org.json.JSONObject().put("yt", id)));
+                w("video trimis la masina");
+            } catch (Exception e) { w("! share: " + e.getMessage()); }
+        } }).start();
+        return true;
+    }
 
     /** 1.0.1: the Claude relay's address and token to the car (Road 0.1.9 signs its Claude screen in with them); false
      *  without a car accepted. The token is never logged. */
@@ -617,6 +631,7 @@ public class Car extends Service {
         if (m != null) {
             String mid = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
             String nk = artKey(mid != null ? mid : now.optString("t") + "|" + now.optString("a"));
+            if (mid != null && mid.matches("[A-Za-z0-9_-]{11}")) now.put("id", mid);   // 1.0.3: the song's video id (Road: add it to Noi / Leila)
             android.graphics.Bitmap nb = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
             if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
             if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
@@ -861,7 +876,7 @@ public class Car extends Service {
     org.json.JSONObject carState() throws Exception {
         org.json.JSONObject st = playerState();
         org.json.JSONArray lists = new org.json.JSONArray();
-        for (String k : new String[] { "noi", "leila" }) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)));
+        for (String k : new String[] { "noi", "leila" }) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", listIdOf(plLink(k))));   // (id: 1.0.3)
         st.put("lists", lists);
         String ok = plOpen;
         if (ok != null) {

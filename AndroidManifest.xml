@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="22" android:versionName="1.0.2">
+    package="ro.adrian.ytmtest" android:versionCode="23" android:versionName="1.0.3">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -27,6 +27,13 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".Type" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".Share" android:exported="true" android:label="Road" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <service android:name=".Car" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />
         <service android:name=".Listener" android:exported="true" android:label="Road"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
