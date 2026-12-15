@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.2.0";
+    static final String V = "1.3.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -276,7 +276,7 @@ public class Car extends Service {
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
             hello.put("app", "road-phone"); hello.put("v", V); hello.put("model", android.os.Build.MODEL);
-            hello.put("caps", new org.json.JSONArray().put("listen").put("type"));
+            hello.put("caps", new org.json.JSONArray().put("listen").put("type").put("nav").put("light"));
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -297,12 +297,14 @@ public class Car extends Service {
                 try { fs.close(); } catch (Exception e) { }
             } }).start();
             final long since = System.currentTimeMillis();
+            long lightAsked = 0;   // 1.3: the lamp's state, once a minute while the car is here
             boolean relayed = false;   // (a waiting relay: a moment after the start, the car's own service up too)
             String last = "";
             long sent = 0;
             while (carOn && !s.isClosed() && carSock == s) {
                 String st = carState().toString();
                 long now = System.currentTimeMillis();
+                if (Light.set(this) && now - lightAsked > 60000) { lightAsked = now; Light.read(this, null); }
                 if (!st.equals(last) || now - sent > 4000) {
                     carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
                     last = st; sent = now;
@@ -846,9 +848,46 @@ public class Car extends Service {
         } catch (Exception e) { return "YouTube Music nu porneste: " + e.getMessage(); }
     }
 
+    // ---------------- 1.3: a route started from the car's buttons (Road 0.3.2) ----------------
+    static final int NOTE_NAV = 4;
+
+    /** {"cmd":"nav","lat","lon","name","app"}: Google Maps or Waze started there. Android lets an app in the background
+     *  open another only with "display over other apps"; without it, or with the phone locked: a notification to tap
+     *  ("tap", which the car says). Where to is never logged. */
+    org.json.JSONObject nav(org.json.JSONObject c) throws Exception {
+        double la = c.optDouble("lat"), lo = c.optDouble("lon");
+        if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return err("loc gresit");
+        String at = String.format(Locale.ROOT, "%.6f,%.6f", la, lo);
+        boolean waze = "waze".equals(c.optString("app"));
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "google.navigation:q=" + at + "&mode=d"))
+            .setPackage(waze ? "com.waze" : "com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (getPackageManager().resolveActivity(i, 0) == null) { w("! navigatie: aplicatia lipseste"); return err((waze ? "Waze" : "Google Maps") + " nu e pe telefon"); }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.cancel(NOTE_NAV);
+        boolean locked = getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
+        boolean may = android.provider.Settings.canDrawOverlays(this);
+        if (may) {
+            try { startActivity(i); } catch (Exception e) { may = false; w("! navigatie: " + e.getMessage()); }
+        }
+        w("navigatie ceruta de masina" + (may ? "" : ", fara permisiune") + (locked ? ", telefon blocat" : ""));
+        if (may && !locked) return err(null);
+        String name = c.optString("name", "").replaceAll("[\\x00-\\x1f]", " ");
+        nm.notify(NOTE_NAV, new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setContentTitle("Pornește traseul: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge ca să se deschidă " + (waze ? "Waze" : "Google Maps"))
+            .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true).setCategory(Notification.CATEGORY_NAVIGATION).build());
+        return err(may ? null : "tap");
+    }
+
     /** A command from the car. */
     org.json.JSONObject carCmd(org.json.JSONObject c) throws Exception {
         String what = c.optString("cmd");
+        if ("nav".equals(what)) return nav(c);
+        if ("light".equals(what)) {
+            if (!Light.set(this)) return err("lumina nu e setata");
+            Light.turn(this, c.optBoolean("on"), null);   // (the answer comes with the state)
+            return err(null);
+        }
         final String k = c.optString("k");
         int i = c.optInt("i", -1);
         if ("open".equals(what) || "list".equals(what) || "plplay".equals(what)) {
@@ -922,6 +961,8 @@ public class Car extends Service {
             for (String[] m : Listener.MSGS) if (Listener.family(this, m[0])) msgs.put(new org.json.JSONObject().put("f", m[0]).put("t", m[1]).put("at", Long.parseLong(m[2])));
         }
         st.put("msgs", msgs);
+        org.json.JSONObject li = Light.state(this);
+        if (li != null) st.put("light", li);
         return st;
     }
 

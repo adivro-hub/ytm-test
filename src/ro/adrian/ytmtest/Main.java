@@ -69,6 +69,7 @@ public class Main extends Activity {
             case "video": head("Video din YouTube"); video(); break;
             case "claude": head("Claude"); claude(); break;
             case "family": head("Familia"); family(); break;
+            case "light": head("Lumina"); light(); break;
             case "pc": head("Acces de pe PC"); pc(); break;
             case "more": head("Altele"); more(); break;
             case "log": head("Jurnal"); log(); break;
@@ -164,6 +165,7 @@ public class Main extends Activity {
         Ui.row(l, "video", 0xffe5383b, "Video din YouTube", "Share → Road", null, () -> open("video"));
         final TextView cl = Ui.row(l, "claude", Ui.CLAUDE, "Claude", "", null, () -> open("claude"));
         final TextView fa = Ui.row(l, "person", FAMILY, "Familia", "", null, () -> open("family"));
+        Ui.row(l, "bulb", Ui.AMBER, "Lumina", Light.set(this) ? "Aprinde sau stinge" : "Nu e setată", null, () -> open("light"));
         final TextView pc = Ui.row(l, "pc", SLATE, "Acces de pe PC", "", null, () -> open("pc"));
         Ui.row(l, "more", 0xff3a4350, "Altele", "Mașini acceptate, jurnal", null, () -> open("more"));
         TextView ver = Ui.text(root, "Road telefon " + Car.V, 12, Ui.DIM, false);
@@ -193,8 +195,8 @@ public class Main extends Activity {
             String w = missing();
             miss.setVisibility(w == null ? View.GONE : View.VISIBLE);
             if (w != null) {
-                set(m1, "music".equals(w) ? "Muzica nu ajunge în mașină" : "note".equals(w) ? "Nu vezi când mașina cere ceva" : "Claude nu te aude");
-                set(m2, "music".equals(w) ? "Road are nevoie de acces la notificări, ca să vadă ce cântă YouTube Music." : "note".equals(w) ? "Road are nevoie să poată trimite notificări." : "Dictarea are nevoie de microfon.");
+                set(m1, "music".equals(w) ? "Muzica nu ajunge în mașină" : "over".equals(w) ? "Traseul nu pornește singur din mașină" : "note".equals(w) ? "Nu vezi când mașina cere ceva" : "Claude nu te aude");
+                set(m2, "music".equals(w) ? "Road are nevoie de acces la notificări, ca să vadă ce cântă YouTube Music." : "over".equals(w) ? "Permite pentru Road „Afișare peste alte aplicații”, ca butoanele din mașină să deschidă harta." : "note".equals(w) ? "Road are nevoie să poată trimite notificări." : "Dictarea are nevoie de microfon.");
             }
             List<String> pl = new ArrayList<>();
             if (has("plNoi")) pl.add("Noi");
@@ -212,12 +214,14 @@ public class Main extends Activity {
         if (s == null || !s.contains(getPackageName())) return "music";
         if (Build.VERSION.SDK_INT >= 33 && !may("android.permission.POST_NOTIFICATIONS")) return "note";
         if (dictOn() && !may(Manifest.permission.RECORD_AUDIO)) return "mic";
+        if (!android.provider.Settings.canDrawOverlays(this)) return "over";
         return null;
     }
 
     void allow() {
         String w = missing();
         if ("music".equals(w)) startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+        else if ("over".equals(w)) startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName())));
         else if ("note".equals(w)) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 2);
         else if ("mic".equals(w)) requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
     }
@@ -320,6 +324,40 @@ public class Main extends Activity {
                 d.dismiss();
                 Link.ask(this, r, this::refresh);
             });
+        });
+    }
+
+    // ---------------- the lamp (Shelly) ----------------
+    void light() {
+        if (Light.set(this)) {
+            LinearLayout m = Ui.card(root, Ui.CARD, 20);
+            final TextView st = Ui.text(m, "", 20, Ui.TEXT, true);
+            Ui.button(m, "Aprinde", Ui.AMBER, 0xff1a1408, () -> { Light.turn(this, true, () -> runOnUiThread(() -> live.run())); live.run(); });
+            Ui.button(m, "Stinge", Ui.GREY, Ui.TEXT, () -> { Light.turn(this, false, () -> runOnUiThread(() -> live.run())); live.run(); });
+            live = () -> set(st, Light.busy ? "Trimit…" : Light.err != null ? Light.err : Light.on == null ? "Verific…" : Light.on ? "Lumina e aprinsă" : "Lumina e stinsă");
+            Light.read(this, () -> runOnUiThread(() -> live.run()));
+        }
+        Ui.button(root, Light.set(this) ? "Schimbă lampa" : "Conectează lampa", Light.set(this) ? Ui.GREY : Ui.BLUE, Ui.TEXT, this::lightSet);
+        Ui.text(root, "Butonul cu bec din mașină aprinde și stinge lampa prin Shelly Cloud. Cheia rămâne pe telefon.", 14, Ui.DIM, false).setPadding(dp(8), dp(16), dp(8), 0);
+    }
+
+    void lightSet() {
+        sheet("Lampa Shelly", "Lipește adresa din scurtătura de pe iPhone, cu tot cu cheie. Sau scrie serverul și cheia din aplicația Shelly.", (b, d) -> {
+            final EditText h = Ui.field(b, "Adresa sau serverul (…shelly.cloud)", prefs().getString("lightHost", ""), false);
+            final EditText k = Ui.field(b, Light.set(this) ? "Cheia (goală = cea de acum)" : "Cheia, dacă nu e în adresă", "", true);
+            final EditText i = Ui.field(b, "Device ID", prefs().getString("lightId", ""), false);
+            Ui.button(b, "Salvează", Ui.BLUE, Ui.TEXT, () -> {
+                String raw = h.getText().toString(), host = Light.host(raw), key = k.getText().toString().trim(), id = Light.id(i.getText().toString());
+                if (key.isEmpty()) key = Light.keyIn(raw);
+                if (key == null && host != null && host.equals(prefs().getString("lightHost", ""))) key = prefs().getString("lightKey", "");
+                if (host == null) { Ui.toast(this, "Serverul se termină în shelly.cloud"); return; }
+                if (!Light.goodKey(key)) { Ui.toast(this, "Lipsește cheia Shelly"); return; }
+                if (id == null) { Ui.toast(this, "Device ID are doar cifre și litere a–f"); return; }
+                Light.save(this, host, key, id);
+                d.dismiss();
+                open("light");
+            });
+            if (Light.set(this)) Ui.button(b, "Scoate lampa", 0, Ui.RED, () -> { Light.clear(this); d.dismiss(); open("light"); });
         });
     }
 

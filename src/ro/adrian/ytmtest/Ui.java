@@ -246,6 +246,7 @@ class Ui {
                     break;
                 }
                 case "claude": line(c, 12, 3, 12, 21); line(c, 3, 12, 21, 12); line(c, 5.6f, 5.6f, 18.4f, 18.4f); line(c, 18.4f, 5.6f, 5.6f, 18.4f); break;
+                case "bulb": c.drawArc(6, 3, 18, 15, 130, 280, false, p); line(c, 9, 14, 9, 17, 15, 17, 15, 14); line(c, 10, 21, 14, 21); break;
                 case "pc": c.drawRoundRect(3, 4, 21, 16, 2, 2, p); line(c, 8, 20, 16, 20); line(c, 12, 16, 12, 20); break;
                 case "person": c.drawCircle(12, 8, 4, p); c.drawArc(4, 14, 20, 28, 180, 180, false, p); break;
                 case "plus": line(c, 12, 5, 12, 19); line(c, 5, 12, 19, 12); break;
