@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.1.0";
+    static final String V = "1.2.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -206,6 +206,19 @@ public class Car extends Service {
         return true;
     }
 
+    /** 1.2: a message for Claude written or spoken on the phone (Road 0.3.1 shows it in its message bar); never logged. */
+    boolean sendSay(final String text) {
+        final java.io.OutputStream o = carOut;
+        if (o == null) return false;
+        new Thread(() -> {
+            try {
+                carSend(o, new org.json.JSONObject().put("say", new org.json.JSONObject().put("text", text)));
+                w("mesaj pentru Claude trimis la masina");
+            } catch (Exception e) { w("! mesaj: " + e.getMessage()); }
+        }).start();
+        return true;
+    }
+
     /** 1.0.1: the Claude relay's address and token to the car (Road 0.1.9 signs its Claude screen in with them). 1.1: they
      *  wait in the settings ("relay", "relayWait") for the car; sent, the token is deleted here. False with nothing sent.
      *  The token is never logged. */
@@ -344,8 +357,8 @@ public class Car extends Service {
         try {
             Intent open = new Intent(this, Type.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             Notification.Builder n = new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_edit)
-                .setContentTitle("Masina cere: " + a.title)
-                .setContentText(a.mask ? "Atinge ca sa scrii (ascuns)" : "Scrie aici sau atinge pentru un camp mare")
+                .setContentTitle("Mașina cere: " + a.title)
+                .setContentText(a.mask ? "Atinge ca să scrii (ascuns)" : "Atinge ca să scrii sau să vorbești")
                 .setContentIntent(PendingIntent.getActivity(this, NOTE_ASK, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE);
             if (!a.mask) {   // a password never in the notification's own field (shown as typed, kept in its history)

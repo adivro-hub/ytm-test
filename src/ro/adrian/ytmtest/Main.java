@@ -278,7 +278,12 @@ public class Main extends Activity {
 
     // ---------------- Claude ----------------
     void claude() {
-        Ui.row(list(), "mic", Ui.CLAUDE, "Dictare", "Vorbești, textul apare în mașină", sw(dictOn(), "Dictare", on -> {
+        LinearLayout m = Ui.card(root, Ui.CARD, 20);
+        Ui.text(m, "Mesaj pentru Claude", 18, Ui.TEXT, true);
+        Ui.text(m, "Apare pe ecranul mașinii, la sesiunea aleasă acolo.", 14, Ui.DIM, false).setPadding(0, dp(8), 0, dp(4));
+        Ui.button(m, "Vorbește", Ui.CLAUDE, Ui.TEXT, () -> say("mic"));
+        Ui.button(m, "Scrie", Ui.GREY, Ui.TEXT, () -> say("type"));
+        Ui.row(list(), "mic", Ui.CLAUDE, "Microfonul din mașină", "Apeși microfonul pe ecranul mașinii, telefonul ascultă", sw(dictOn(), "Dictare", on -> {
             prefs().edit().putBoolean("dictation", on).apply();
             if (on && !may(Manifest.permission.RECORD_AUDIO)) requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
         }), null);
@@ -287,6 +292,8 @@ public class Main extends Activity {
         live = () -> set(s, prefs().getString("relay", "").isEmpty() ? "Neconectat"
             : Link.host(this) + (prefs().contains("relayWait") ? " · aștept mașina" : " · trimis la mașină"));
     }
+
+    void say(String how) { startActivity(new Intent(this, Type.class).putExtra("say", how)); }
 
     void relay() {
         sheet("Conectează PC-ul", "1. Pe PC pornește claude-start: apare un cod QR.\n2. Scanează-l cu camera telefonului și deschide-l cu Road.\n\nDacă în cameră apare doar textul, copiază-l și lipește-l aici.", (b, d) -> {

@@ -11,6 +11,9 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.2.0**: a message for Claude written or spoken on the phone (Claude page: Vorbește / Scrie), shown in the car's
+message bar and sent from there (needs Road 0.3.1). The field the car asks for can be spoken too, not only typed.
+
 **1.1.0**: a simpler screen (`Main.java`, its parts in `Ui.java`). Home: the car (with the song and its cover), what
 needs allowing (one at a time, only when missing), and six sections opened with a tap; no field is on show, they come
 up in a bottom sheet. New:
