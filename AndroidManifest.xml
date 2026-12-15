@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="23" android:versionName="1.0.3">
+    package="ro.adrian.ytmtest" android:versionCode="24" android:versionName="1.1.0">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -14,6 +14,8 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <queries>
         <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.tailscale.ipn" />
         <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
     <application android:name=".App" android:label="Road" android:allowBackup="false">
@@ -32,6 +34,15 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <!-- 1.1: the Claude code of the PC (a QR), opened by the camera -->
+        <activity android:name=".Link" android:exported="true" android:label="Road" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="road" android:host="claude" />
             </intent-filter>
         </activity>
         <service android:name=".Car" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />

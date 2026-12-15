@@ -11,6 +11,17 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.1.0**: a simpler screen (`Main.java`, its parts in `Ui.java`). Home: the car (with the song and its cover), what
+needs allowing (one at a time, only when missing), and six sections opened with a tap; no field is on show, they come
+up in a bottom sheet. New:
+- a playlist shared from YouTube Music to Road is set as Noi or Leila; or its copied link is pasted;
+- the Claude relay from a QR code on the PC (Road's `tools/claude-start.cmd`): `road://claude?s=<address>&t=<token>`,
+  opened by the camera, shared to Road or pasted (`Link.java`); asked first. With no car linked the token waits in the
+  app's private settings; sent to the car, it is deleted from the phone. Never logged;
+- the family's names picked from the contacts (no contacts permission: only the one picked is read);
+- buttons for the hotspot's settings, YouTube, YouTube Music, Tailscale.
+The protocol with the car is the same as 1.0.3's. Not tried on a phone or in the car yet.
+
 **1.0.3** (Road 0.2.0): Share from YouTube (or any app, a YouTube link): pick Road in the share sheet and the video
 plays in the car's Road (Video + music): `{"share":{"yt":"<11-char id>"}}` (`Share.java`; the link's title is not
 sent or logged). The car's state now has the song's video id (`now.id`, from YouTube Music's media id) and the

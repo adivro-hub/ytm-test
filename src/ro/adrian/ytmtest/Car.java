@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.0.3";
+    static final String V = "1.1.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -206,14 +206,17 @@ public class Car extends Service {
         return true;
     }
 
-    /** 1.0.1: the Claude relay's address and token to the car (Road 0.1.9 signs its Claude screen in with them); false
-     *  without a car accepted. The token is never logged. */
-    boolean sendRelay(final String server, final String token) {
+    /** 1.0.1: the Claude relay's address and token to the car (Road 0.1.9 signs its Claude screen in with them). 1.1: they
+     *  wait in the settings ("relay", "relayWait") for the car; sent, the token is deleted here. False with nothing sent.
+     *  The token is never logged. */
+    boolean relayFlush() {
         final java.io.OutputStream o = carOut;
-        if (o == null) return false;
+        final String server = prefs().getString("relay", ""), token = prefs().getString("relayWait", "");
+        if (o == null || server.isEmpty() || token.isEmpty()) return false;
         new Thread(new Runnable() { public void run() {
             try {
                 carSend(o, new org.json.JSONObject().put("relay", new org.json.JSONObject().put("server", server).put("token", token)));
+                if (token.equals(prefs().getString("relayWait", ""))) prefs().edit().remove("relayWait").apply();
                 w("relay-ul Claude trimis la masina");
             } catch (Exception e) { w("! relay: " + e.getMessage()); }
         } }).start();
@@ -280,6 +283,8 @@ public class Car extends Service {
                 } catch (Exception e) { if (carOn && carSock == fs) w("citire: " + e.getMessage()); }
                 try { fs.close(); } catch (Exception e) { }
             } }).start();
+            final long since = System.currentTimeMillis();
+            boolean relayed = false;   // (a waiting relay: a moment after the start, the car's own service up too)
             String last = "";
             long sent = 0;
             while (carOn && !s.isClosed() && carSock == s) {
@@ -289,6 +294,7 @@ public class Car extends Service {
                     carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
                     last = st; sent = now;
                 }
+                if (!relayed && now - since > 4000) { relayed = true; relayFlush(); }
                 Thread.sleep(700);
             }
             if (carOn && carSock == s) w("legatura inchisa, astept masina din nou");
