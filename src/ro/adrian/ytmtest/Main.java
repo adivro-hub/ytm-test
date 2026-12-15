@@ -167,7 +167,7 @@ public class Main extends Activity {
         final TextView fa = Ui.row(l, "person", FAMILY, "Familia", "", null, () -> open("family"));
         Ui.row(l, "bulb", Ui.AMBER, "Lumina", Light.set(this) ? "Aprinde sau stinge" : "Nu e setată", null, () -> open("light"));
         final TextView pc = Ui.row(l, "pc", SLATE, "Acces de pe PC", "", null, () -> open("pc"));
-        Ui.row(l, "more", 0xff3a4350, "Altele", "Mașini acceptate, jurnal", null, () -> open("more"));
+        Ui.row(l, "more", 0xff3a4350, "Altele", "Mașini, test traseu, jurnal", null, () -> open("more"));
         TextView ver = Ui.text(root, "Road telefon " + Car.V, 12, Ui.DIM, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(18), 0, 0);
@@ -453,6 +453,12 @@ public class Main extends Activity {
                 Ui.button(b, "Uită-le", DANGER, Ui.RED, () -> { prefs().edit().remove("cars").apply(); d.dismiss(); open("more"); });
                 Ui.button(b, "Renunță", Ui.GREY, Ui.TEXT, d::dismiss);
             }));
+        Ui.row(l, "car", Ui.BLUE, "Încearcă traseul", "Harta pornește peste 5 secunde", null, () -> {
+            Car c = Car.self;
+            if (c == null) { Ui.toast(this, "Pornește întâi legătura cu mașina"); return; }
+            c.navTry();
+            Ui.toast(this, "Treci pe alt ecran: harta pornește în 5 secunde");
+        });
         Ui.row(l, "log", 0xff3a4350, "Jurnal", "Pentru când ceva nu merge", null, () -> open("log"));
     }
 

@@ -11,6 +11,9 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.3.1**: a route from the car opens through an empty activity (`Go`), so Road knows when Android refused it; the
+notification to tap is always there; "Încearcă traseul" in Altele tries it without the car.
+
 **1.3.0**: the car's place buttons (Road 0.3.2): `{"cmd":"nav","lat","lon","name","app"}` starts Google Maps or Waze with
 the route. Needs "Display over other apps"; without it, or with the phone locked, a notification to tap. The car's lamp button: `{"cmd":"light","on"}` turns one Shelly switch on or off through Shelly
 Cloud (`Light.java`; the server, the key and the device are typed on the phone and stay there), its state in `state.light`.

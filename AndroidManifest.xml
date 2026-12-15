@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.adrian.ytmtest" android:versionCode="26" android:versionName="1.3.0">
+    package="ro.adrian.ytmtest" android:versionCode="27" android:versionName="1.3.1">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -49,6 +49,9 @@
                 <data android:scheme="road" android:host="claude" />
             </intent-filter>
         </activity>
+        <!-- 1.3.1: in front for a moment, so that the map may open -->
+        <activity android:name=".Go" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
         <service android:name=".Car" android:exported="false" android:foregroundServiceType="connectedDevice|microphone" />
         <service android:name=".Listener" android:exported="true" android:label="Road"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

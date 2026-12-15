@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.3.0";
+    static final String V = "1.3.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -287,8 +287,10 @@ public class Car extends Service {
                         String cmd = c.optString("cmd");
                         if ("art".equals(cmd)) { artServe(o, c.optJSONArray("keys")); continue; }
                         if ("bg".equals(cmd)) { bgServe(o, c.optString("k")); continue; }
-                        org.json.JSONObject r = "listen".equals(cmd) ? listen(o, c.opt("id")) : "listen_stop".equals(cmd) ? stopListen()
-                            : "ask".equals(cmd) ? ask(c) : "ask_end".equals(cmd) ? askEnd(c.opt("id")) : carCmd(c);
+                        org.json.JSONObject r;
+                        try { r = "listen".equals(cmd) ? listen(o, c.opt("id")) : "listen_stop".equals(cmd) ? stopListen()
+                            : "ask".equals(cmd) ? ask(c) : "ask_end".equals(cmd) ? askEnd(c.opt("id")) : carCmd(c); }
+                        catch (RuntimeException e) { w("! comanda " + cmd + ": " + e.getMessage()); r = err("eroare pe telefon"); }
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
                         carSend(o, new org.json.JSONObject().put("done", done));
@@ -852,7 +854,7 @@ public class Car extends Service {
     static final int NOTE_NAV = 4;
 
     /** {"cmd":"nav","lat","lon","name","app"}: Google Maps or Waze started there. Android lets an app in the background
-     *  open another only with "display over other apps"; without it, or with the phone locked: a notification to tap
+     *  open another only with "display over other apps"; without it, locked or refused: the notification to tap
      *  ("tap", which the car says). Where to is never logged. */
     org.json.JSONObject nav(org.json.JSONObject c) throws Exception {
         double la = c.optDouble("lat"), lo = c.optDouble("lon");
@@ -862,21 +864,55 @@ public class Car extends Service {
         Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "google.navigation:q=" + at + "&mode=d"))
             .setPackage(waze ? "com.waze" : "com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (getPackageManager().resolveActivity(i, 0) == null) { w("! navigatie: aplicatia lipseste"); return err((waze ? "Waze" : "Google Maps") + " nu e pe telefon"); }
+        // 1.3.1: the notification always, so one tap starts the route whatever Android does with the rest
         NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.cancel(NOTE_NAV);
-        boolean locked = getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
-        boolean may = android.provider.Settings.canDrawOverlays(this);
-        if (may) {
-            try { startActivity(i); } catch (Exception e) { may = false; w("! navigatie: " + e.getMessage()); }
-        }
-        w("navigatie ceruta de masina" + (may ? "" : ", fara permisiune") + (locked ? ", telefon blocat" : ""));
-        if (may && !locked) return err(null);
         String name = c.optString("name", "").replaceAll("[\\x00-\\x1f]", " ");
         nm.notify(NOTE_NAV, new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle("Pornește traseul: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge ca să se deschidă " + (waze ? "Waze" : "Google Maps"))
+            .setContentTitle("Pornește traseul: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge dacă nu s-a deschis " + (waze ? "Waze" : "Google Maps"))
             .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
-            .setAutoCancel(true).setCategory(Notification.CATEGORY_NAVIGATION).build());
-        return err(may ? null : "tap");
+            .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
+        boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
+        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i) : "fara permisiune";
+        w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
+        return err(why == null ? null : "tap");
+    }
+
+    /** The map opened through Go, with a small window of ours on the screen meanwhile. Null when it was opened, else why not. */
+    synchronized String goMap(Intent map) {
+        final java.util.concurrent.CountDownLatch d = new java.util.concurrent.CountDownLatch(1);
+        Go.err = null; Go.what = map; Go.done = d;
+        final android.view.WindowManager wm = getSystemService(android.view.WindowManager.class);
+        final android.widget.TextView[] pill = { null };
+        ui.post(new Runnable() { public void run() {
+            try {
+                android.widget.TextView t = new android.widget.TextView(Car.this);
+                t.setText("Road: pornesc traseul…"); t.setTextColor(0xffffffff); t.setTextSize(15); t.setPadding(40, 24, 40, 24); t.setBackgroundColor(0xff1c69d4);
+                android.view.WindowManager.LayoutParams p = new android.view.WindowManager.LayoutParams(-2, -2, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, android.graphics.PixelFormat.TRANSLUCENT);
+                p.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; p.y = 120;
+                wm.addView(t, p);
+                pill[0] = t;
+            } catch (Exception e) { w("! fereastra traseului: " + e.getMessage()); }
+            ui.postDelayed(new Runnable() { public void run() {   // (the window has to be drawn first)
+                try { startActivity(new Intent(Car.this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); }
+                catch (Exception e) { Go.err = String.valueOf(e.getMessage()); d.countDown(); }
+            } }, 250);
+            ui.postDelayed(new Runnable() { public void run() { if (pill[0] != null) try { wm.removeView(pill[0]); } catch (Exception e) { } } }, 2500);
+        } });
+        boolean came = false;
+        try { came = d.await(4, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
+        Go.done = null; Go.what = null;
+        return came ? Go.err : "Android nu a lasat harta sa se deschida";
+    }
+
+    /** "Încearcă traseul" in the app: the same start as from the car, 5 seconds later, to a public place. */
+    void navTry() {
+        new Thread(new Runnable() { public void run() {
+            try {
+                Thread.sleep(5000);
+                nav(new org.json.JSONObject().put("lat", 44.4325).put("lon", 26.1039).put("name", "Test: centrul Bucureștiului").put("app", "maps"));
+            } catch (Exception e) { w("! test traseu: " + e.getMessage()); }
+        } }).start();
     }
 
     /** A command from the car. */
