@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.4.0";
+    static final String V = "1.5.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -881,7 +881,7 @@ public class Car extends Service {
         return t != null && t.trim().matches("[A-Za-z0-9_-]{12,}") ? t.trim() : null;
     }
 
-    static class Pl { String k, id, name, err; boolean busy; final List<String[]> items = new ArrayList<>(); }
+    static class Pl { String k, id, name, err; boolean busy; long at; final List<String[]> items = new ArrayList<>(); }
     final java.util.HashMap<String, Pl> pls = new java.util.HashMap<>();
     volatile String plOpen = null;
     final List<String[]> res = new ArrayList<>();   // search results {videoId, title, artist}
@@ -889,8 +889,13 @@ public class Car extends Service {
     volatile boolean resBusy = false;
 
     void dropPlaylists() { synchronized (pls) { pls.clear(); } }
-    String plLink(String k) { return prefs().getString("noi".equals(k) ? "plNoi" : "plLeila", ""); }
-    static String plName(String k) { return "noi".equals(k) ? "Noi" : "Leila"; }
+    // 1.5: YouTube's own tops (Top 100 Music Videos, Romania and Global; updated weekly): the first 50 are read
+    static final String TOP_RO = "PL4fGSI1pDJn6L8lQpfbnXpXUR71uksmP2", TOP_WW = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM";
+    static final long TOP_MS = 6 * 3600000L;   // read again after
+    static final String[] LISTS = { "noi", "leila", "topro", "topww" };
+    static boolean isTop(String k) { return "topro".equals(k) || "topww".equals(k); }
+    String plLink(String k) { return "topro".equals(k) ? TOP_RO : "topww".equals(k) ? TOP_WW : prefs().getString("noi".equals(k) ? "plNoi" : "plLeila", ""); }
+    static String plName(String k) { return "noi".equals(k) ? "Noi" : "topro".equals(k) ? "Top RO" : "topww".equals(k) ? "Top Mondial" : "Leila"; }
 
     Pl plLoad(String k) throws Exception {
         String id = listIdOf(plLink(k));
@@ -903,8 +908,8 @@ public class Car extends Service {
         }
         synchronized (pls) {
             p = pls.get(k);
-            if (p != null && id.equals(p.id) && (p.busy || !p.items.isEmpty())) return p;
-            p = new Pl(); p.k = k; p.id = id; p.name = plName(k); p.busy = true;
+            if (p != null && id.equals(p.id) && (p.busy || (!p.items.isEmpty() && !(isTop(k) && System.currentTimeMillis() - p.at > TOP_MS)))) return p;
+            p = new Pl(); p.k = k; p.id = id; p.name = plName(k); p.busy = true; p.at = System.currentTimeMillis();
             pls.put(k, p);
         }
         try {
@@ -1057,7 +1062,7 @@ public class Car extends Service {
         final String k = c.optString("k");
         boolean tapped = "jump".equals(what) || "list".equals(what) || "plplay".equals(what) || "resplay".equals(what);
         if ("open".equals(what) || "list".equals(what) || "plplay".equals(what)) {
-            if (!"noi".equals(k) && !"leila".equals(k)) return err("playlist necunoscut");
+            if (!java.util.Arrays.asList(LISTS).contains(k)) return err("playlist necunoscut");
             if (!tapped) {
                 plOpen = k;
                 new Thread(new Runnable() { public void run() { try { plLoad(k); } catch (Exception e) { } } }).start();
@@ -1091,7 +1096,7 @@ public class Car extends Service {
     org.json.JSONObject carState() throws Exception {
         org.json.JSONObject st = playerState();
         org.json.JSONArray lists = new org.json.JSONArray();
-        for (String k : new String[] { "noi", "leila" }) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", listIdOf(plLink(k))));   // (id: 1.0.3)
+        for (String k : LISTS) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", isTop(k) ? null : listIdOf(plLink(k))));   // (a top has no id: nothing is added to it)   // (id: 1.0.3)
         st.put("lists", lists);
         String ok = plOpen;
         if (ok != null) {
