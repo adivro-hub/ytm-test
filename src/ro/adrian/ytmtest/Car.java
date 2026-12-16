@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.5.0";
+    static final String V = "1.5.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -656,6 +656,7 @@ public class Car extends Service {
             String mid = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
             String nk = artKey(mid != null ? mid : now.optString("t") + "|" + now.optString("a"));
             if (mid != null && mid.matches("[A-Za-z0-9_-]{11}")) now.put("id", mid);   // 1.0.3: the song's video id (Road: add it to Noi / Leila)
+            else { String sid = songId(now.optString("t"), now.optString("a")); if (sid != null) now.put("id", sid); }   // 1.5.1: YouTube Music does not say it
             android.graphics.Bitmap nb = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
             if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
             if (nb == null) nb = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
@@ -726,6 +727,48 @@ public class Car extends Service {
         if (a != null && b != null && !a.trim().isEmpty() && a.trim().equalsIgnoreCase(b.trim())) return true;   // (a title of signs only)
         String x = norm(a), y = norm(b);
         return !x.isEmpty() && !y.isEmpty() && (x.equals(y) || (" " + x + " ").contains(" " + y + " ") || (" " + y + " ").contains(" " + x + " "));
+    }
+
+    // ---------------- 1.5.1: the video id of what plays (YouTube Music gives only the title and the artist) ----------------
+    final java.util.Map<String, String> songIds = lru(300);        // title|artist -> id ("": looked for, not found)
+    final java.util.Set<String> idAsked = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** The same artist, as the lists and YouTube Music write it ("Shakira", "Shakira & Burna Boy"). */
+    static boolean sameArtist(String a, String b) {
+        String x = norm(a), y = norm(b);
+        return !x.isEmpty() && !y.isEmpty() && ((" " + x + " ").contains(" " + y + " ") || (" " + y + " ").contains(" " + x + " "));
+    }
+    static String pickId(List<String[]> l, String t, String a) {
+        for (String[] x : l) if (norm(x[1]).equals(norm(t)) && sameArtist(x[2], a)) return x[0];
+        for (String[] x : l) if (sameTitle(x[1], t) && sameArtist(x[2], a)) return x[0];
+        return null;
+    }
+    /** From the lists read here, else from the search (in the background: null until it is known). */
+    String songId(final String t, final String a) {
+        if (t.isEmpty() || a.isEmpty()) return null;
+        final String k = t + "|" + a;
+        String id = songIds.get(k);
+        if (id != null) return id.isEmpty() ? null : id;
+        List<String[]> all = new ArrayList<>();
+        synchronized (pls) { for (Pl p : pls.values()) all.addAll(p.items); }
+        synchronized (res) { all.addAll(res); }
+        id = pickId(all, t, a);
+        if (id != null) { songIds.put(k, id); return id; }
+        if (!idAsked.add(k)) return null;
+        new Thread(new Runnable() { public void run() {
+            try {
+                org.json.JSONObject b = ctx();
+                b.put("query", t + " " + a);
+                b.put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA==");
+                List<String[]> got = new ArrayList<>();
+                collectSearch(new org.json.JSONObject(http("POST", INNER + "search?prettyPrint=false", b.toString())), got);
+                String f = pickId(got, t, a);
+                songIds.put(k, f == null ? "" : f);
+                if (f == null) w("! melodia care canta nu e gasita in YouTube (pentru +)");
+            } catch (Exception e) { w("! cautarea melodiei: " + e); try { Thread.sleep(20000); } catch (InterruptedException x) { } }   // (asked again after)
+            finally { idAsked.remove(k); }
+        } }).start();
+        return null;
     }
 
     static String queueKey(MediaSession.QueueItem it) {
