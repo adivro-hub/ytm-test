@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.3.1";
+    static final String V = "1.4.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -291,6 +291,7 @@ public class Car extends Service {
                         try { r = "listen".equals(cmd) ? listen(o, c.opt("id")) : "listen_stop".equals(cmd) ? stopListen()
                             : "ask".equals(cmd) ? ask(c) : "ask_end".equals(cmd) ? askEnd(c.opt("id")) : carCmd(c); }
                         catch (RuntimeException e) { w("! comanda " + cmd + ": " + e.getMessage()); r = err("eroare pe telefon"); }
+                        if (r.optBoolean("later")) continue;   // (1.4: its answer comes when it is known)
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
                         carSend(o, new org.json.JSONObject().put("done", done));
@@ -681,7 +682,7 @@ public class Car extends Service {
         return r;
     }
 
-    /** pause, play, next, jump (forward in the queue, muted on the way). */
+    /** pause, play, next (a song tapped in a list: playTapped). */
     org.json.JSONObject playerCmd(String what, int n) throws Exception {
         MediaController y = ytm();
         if (y == null) return err(lastErr);
@@ -689,14 +690,7 @@ public class Car extends Service {
         if (what.equals("pause")) tc.pause();
         else if (what.equals("play")) tc.play();
         else if (what.equals("next")) tc.skipToNext();
-        else if (what.equals("jump")) {
-            List<MediaSession.QueueItem> q = y.getQueue();
-            int from = activeIndex(y, q);
-            if (from < 0 || n < 0 || q == null || n >= q.size() || n <= from) return err("doar inainte in coada (activa " + from + ", ceruta " + n + ")");
-            final MediaController yy = y;
-            final int target = n;
-            new Thread(new Runnable() { public void run() { fastJump(yy, target); } }).start();
-        } else return err("comanda necunoscuta");
+        else return err("comanda necunoscuta");
         w("masina: " + what + (n >= 0 ? " #" + n : ""));
         return err(null);
     }
@@ -706,42 +700,179 @@ public class Car extends Service {
         return m == null ? "" : String.valueOf(m.getString(MediaMetadata.METADATA_KEY_TITLE));
     }
 
-    volatile boolean jumping = false;
+    // ---------------- 1.4: a song tapped in the car ----------------
+    // The car says which song (key: its cover's key, as in the state), not only its place: the queue moves meanwhile. The
+    // newest tap wins; what really plays is checked, and the car hears when it did not start.
+    final java.util.concurrent.ExecutorService playExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+    final java.util.concurrent.atomic.AtomicInteger playSeq = new java.util.concurrent.atomic.AtomicInteger();
+    static final int MAX_STEPS = 12;        // farther in the queue: the song itself is started (0.6 s a step)
+    volatile String lastList = null;        // the playlist started last from the car
+    static final String GONE = "lista s-a schimbat, alege din nou melodia";
 
-    /** "next" until queue index `to` plays, each as soon as YouTube Music moved; the music muted meanwhile. */
-    void fastJump(MediaController c, int to) {
-        if (jumping) return;
-        jumping = true;
+    /** Where `key` is now: at n, else the nearest place to it, else -1. No key (an older Road): n. */
+    static int placeOf(List<String> keys, int n, String key) {
+        if (key == null || key.isEmpty()) return n >= 0 && n < keys.size() ? n : -1;
+        int best = -1;
+        for (int i = 0; i < keys.size(); i++)
+            if (key.equals(keys.get(i)) && (best < 0 || Math.abs(i - n) < Math.abs(best - n))) best = i;
+        return best;
+    }
+
+    static String norm(String t) {
+        return java.text.Normalizer.normalize(t == null ? "" : t, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
+    }
+    /** The same song under two titles ("Yellow", "Yellow (Official Video)"). */
+    static boolean sameTitle(String a, String b) {
+        if (a != null && b != null && !a.trim().isEmpty() && a.trim().equalsIgnoreCase(b.trim())) return true;   // (a title of signs only)
+        String x = norm(a), y = norm(b);
+        return !x.isEmpty() && !y.isEmpty() && (x.equals(y) || (" " + x + " ").contains(" " + y + " ") || (" " + y + " ").contains(" " + x + " "));
+    }
+
+    static String queueKey(MediaSession.QueueItem it) {
+        android.media.MediaDescription d = it.getDescription();
+        return artKey(d.getMediaId() != null ? d.getMediaId() : d.getTitle() + "|" + (d.getSubtitle() == null ? "" : String.valueOf(d.getSubtitle())));
+    }
+
+    boolean isNow(String vid, String title) {
+        MediaController y = ytm();
+        MediaMetadata m = y == null ? null : y.getMetadata();
+        if (m == null) return false;
+        return (vid != null && vid.equals(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))) || sameTitle(m.getString(MediaMetadata.METADATA_KEY_TITLE), title)
+            || (vid != null && alias.containsKey(vid) && sameTitle(m.getString(MediaMetadata.METADATA_KEY_TITLE), alias.get(vid)));
+    }
+    /** A song YouTube Music names otherwise than the list: its name there, by video id. */
+    final java.util.concurrent.ConcurrentHashMap<String, String> alias = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Waits until the song is the current one, then sees that it plays (a paused player stays paused otherwise). */
+    boolean playsNow(int seq, String vid, String title, long ms) throws InterruptedException {
+        long end = System.currentTimeMillis() + ms, asked = 0;
+        while (System.currentTimeMillis() < end) {
+            if (seq != playSeq.get()) return true;   // (another song tapped: that one counts)
+            if (isNow(vid, title)) {
+                MediaController y = ytm();
+                PlaybackState st = y == null ? null : y.getPlaybackState();
+                if (st != null && st.getState() == PlaybackState.STATE_PLAYING) return true;
+                if (y != null && (st == null || st.getState() != PlaybackState.STATE_BUFFERING) && System.currentTimeMillis() - asked > 1200) { asked = System.currentTimeMillis(); y.getTransportControls().play(); }
+            }
+            Thread.sleep(100);
+        }
+        return false;
+    }
+
+    /** One song by its video id, in its playlist when there is one; null, else why it does not play. */
+    String startSong(int seq, String vid, String list, String title) throws Exception {
+        String u = "https://music.youtube.com/watch?v=" + vid;
+        MediaController y0 = ytm();
+        String before = y0 == null ? "" : nowTitle(y0);
+        String e = playUri(u + (list == null ? "" : "&list=" + list));
+        if (e != null) return e;
+        if (playsNow(seq, vid, title, 7000)) return null;
+        MediaController y = ytm();
+        String first = y == null ? "" : nowTitle(y);
+        w("! melodia nu a pornit" + (list == null ? "" : " din playlist") + ", mai incerc");
+        e = playUri(u);
+        if (e != null) return e;
+        if (playsNow(seq, vid, title, 7000)) return null;
+        y = ytm();   // asked alone it gives the same one, playing: this is the song, under another name
+        PlaybackState st = y == null ? null : y.getPlaybackState();
+        if (list != null && st != null && st.getState() == PlaybackState.STATE_PLAYING && !first.isEmpty() && first.equals(nowTitle(y)) && !first.equals(before)) { alias.put(vid, first); return null; }
+        return "YouTube Music nu a pornit melodia (poate nu mai e disponibila)";
+    }
+
+    /** The video id of a queue entry: its own, else from the playlists and the search read here, by the title. */
+    String videoOf(MediaSession.QueueItem it) {
+        String id = it.getDescription().getMediaId();
+        if (id != null && id.matches("[A-Za-z0-9_-]{11}")) return id;
+        String t = norm(String.valueOf(it.getDescription().getTitle())), a = norm(it.getDescription().getSubtitle() == null ? "" : String.valueOf(it.getDescription().getSubtitle()));
+        List<String[]> all = new ArrayList<>();
+        synchronized (pls) { for (Pl p : pls.values()) all.addAll(p.items); }
+        synchronized (res) { all.addAll(res); }
+        for (String[] x : all) if (norm(x[1]).equals(t) && (a.isEmpty() || norm(x[2]).isEmpty() || a.contains(norm(x[2])) || norm(x[2]).contains(a))) return x[0];
+        return null;
+    }
+    String listWith(String vid) {
+        String l = lastList;
+        if (l == null || vid == null) return null;
+        synchronized (pls) { for (Pl p : pls.values()) if (l.equals(p.id)) for (String[] x : p.items) if (x[0].equals(vid)) return l; }
+        return null;
+    }
+
+    String jumpTo(int seq, int n, String key) throws Exception {
+        MediaController y = ytm();
+        if (y == null) return lastErr;
+        List<MediaSession.QueueItem> q = y.getQueue();
+        if (q == null) return GONE;
+        List<String> keys = new ArrayList<>();
+        for (MediaSession.QueueItem it : q) keys.add(queueKey(it));
+        int to = placeOf(keys, n, key), from = activeIndex(y, q);
+        if (to < 0) return GONE;
+        MediaSession.QueueItem it = q.get(to);
+        String title = String.valueOf(it.getDescription().getTitle()), vid = videoOf(it);
+        long t0 = System.currentTimeMillis();
+        if (from >= 0 && to >= from && (to - from <= MAX_STEPS || vid == null)) {
+            stepTo(y, seq, to - from, title);
+            if (playsNow(seq, vid, title, 2500)) { w("salt la #" + (to + 1) + " in " + (System.currentTimeMillis() - t0) + " ms"); return null; }
+            w("! salt la #" + (to + 1) + " neterminat");
+        }
+        if (vid != null) return startSong(seq, vid, listWith(vid), title);
+        CharSequence by = it.getDescription().getSubtitle();
+        y.getTransportControls().playFromSearch(title + (by == null ? "" : " " + by), new Bundle());
+        return playsNow(seq, null, title, 8000) ? null : "YouTube Music nu a pornit melodia";
+    }
+
+    /** "next" n times at most, each as soon as YouTube Music moved, until `target` plays; the music muted meanwhile. */
+    void stepTo(MediaController c, int seq, int n, String target) throws InterruptedException {
         android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
         boolean muted = false;
-        long t0 = System.currentTimeMillis();
         try {
-            List<MediaSession.QueueItem> q = c.getQueue();
-            int from = activeIndex(c, q);
-            if (q == null || from < 0 || to <= from || to >= q.size()) return;
-            String target = String.valueOf(q.get(to).getDescription().getTitle());
-            if (to - from > 1) { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0); muted = true; }
-            for (int k = 0; k < to - from && System.currentTimeMillis() - t0 < 15000; k++) {
+            if (n > 1) { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0); muted = true; }
+            for (int k = 0; k < n && seq == playSeq.get(); k++) {
                 String before = nowTitle(c);
                 PlaybackState s = c.getPlaybackState();
                 long ab = s == null ? -1 : s.getActiveQueueItemId();
                 c.getTransportControls().skipToNext();
                 long w0 = System.currentTimeMillis();
-                while (System.currentTimeMillis() - w0 < 1500) {
+                boolean id = false, name = false;
+                while (System.currentTimeMillis() - w0 < 1500 && !(id && name)) {   // (both moved: else the next step counts this one again)
                     Thread.sleep(40);
                     PlaybackState s2 = c.getPlaybackState();
-                    if ((s2 != null && s2.getActiveQueueItemId() != ab) || !nowTitle(c).equals(before)) break;
+                    id = s2 != null && s2.getActiveQueueItemId() != ab;
+                    name = !nowTitle(c).equals(before);
                 }
-                if (nowTitle(c).equals(target)) break;
             }
-            Thread.sleep(150);
-            w("salt la #" + (to + 1) + (nowTitle(c).equals(target) ? "" : " (neterminat)") + " in " + (System.currentTimeMillis() - t0) + " ms");
-        } catch (Exception e) { w("! salt: " + e); }
-        finally {
-            if (muted) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
-            jumping = false;
-        }
+        } finally { if (muted) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0); }
     }
+
+    /** jump {n, key}, plplay {k, i, key}, list {k}, resplay {i, key}: done on its own thread, the answer sent when it is known. */
+    org.json.JSONObject playTapped(final String what, final org.json.JSONObject c) throws org.json.JSONException {
+        final int seq = playSeq.incrementAndGet(), n = c.optInt("jump".equals(what) ? "n" : "i", -1);
+        final String key = c.optString("key"), k = c.optString("k");
+        final java.io.OutputStream o = carOut;
+        playExec.execute(new Runnable() { public void run() {
+            String e;
+            try {
+                if (seq != playSeq.get()) e = null;
+                else if ("jump".equals(what)) e = jumpTo(seq, n, key);
+                else if ("resplay".equals(what)) {
+                    String[] it = null;
+                    synchronized (res) { int at = placeOf(keysOf(res), n, key); if (at >= 0) it = res.get(at); }
+                    e = it == null ? GONE : startSong(seq, it[0], null, it[1]);
+                } else {
+                    plOpen = k;
+                    Pl p = plLoad(k);
+                    List<String[]> items;
+                    synchronized (pls) { items = new ArrayList<>(p.items); }
+                    int at = "list".equals(what) ? 0 : placeOf(keysOf(items), n, key);
+                    if (items.isEmpty()) e = p.err != null ? p.err : "playlist gol";
+                    else if (at < 0) e = GONE;
+                    else { lastList = p.id; e = startSong(seq, items.get(at)[0], p.id, items.get(at)[1]); }
+                }
+            } catch (Exception x) { e = "eroare pe telefon"; w("! " + what + ": " + x); }
+            w("masina: " + what + (n >= 0 ? " #" + (n + 1) : "") + (seq != playSeq.get() ? ", inlocuita de alta" : e == null ? "" : " - ! " + e));
+            try { if (o != null) carSend(o, new org.json.JSONObject().put("done", new org.json.JSONObject().put("id", c.opt("id")).put("ok", e == null).put("err", e))); } catch (Exception x) { }
+        } });
+        return new org.json.JSONObject().put("later", true);
+    }
+    static List<String> keysOf(List<String[]> l) { List<String> k = new ArrayList<>(); for (String[] x : l) k.add(artKey(x[0])); return k; }
 
     // ---------------- the playlists (Noi, Leila) and the search ----------------
     static String listIdOf(String t) {
@@ -788,13 +919,14 @@ public class Car extends Service {
         return p;
     }
 
+    // (a deleted or blocked song is left out; "counterpart": the same song's video, not another one)
     void collectPanel(Object o, List<String[]> out) throws org.json.JSONException {
         if (o instanceof org.json.JSONObject) {
             org.json.JSONObject j = (org.json.JSONObject) o;
             org.json.JSONObject r = j.optJSONObject("playlistPanelVideoRenderer");
             if (r != null) {
                 String id = r.optString("videoId");
-                if (!id.isEmpty() && out.size() < 200) {
+                if (!id.isEmpty() && !r.has("unplayableText") && out.size() < 200) {
                     for (String[] x : out) if (x[0].equals(id)) return;
                     out.add(new String[] { id, runs(r.optJSONObject("title")), runs(r.optJSONObject("shortBylineText")) });
                     artSource(id, null, firstKey(r.opt("thumbnail"), "url"));
@@ -802,7 +934,7 @@ public class Car extends Service {
                 return;
             }
             java.util.Iterator<String> k = j.keys();
-            while (k.hasNext()) collectPanel(j.get(k.next()), out);
+            while (k.hasNext()) { String n = k.next(); if (!"counterpart".equals(n)) collectPanel(j.get(n), out); }
         } else if (o instanceof org.json.JSONArray) {
             org.json.JSONArray a = (org.json.JSONArray) o;
             for (int i = 0; i < a.length(); i++) collectPanel(a.get(i), out);
@@ -841,13 +973,11 @@ public class Car extends Service {
     String playUri(String u) {
         MediaController y = ytm();
         if (y != null) { y.getTransportControls().playFromUri(android.net.Uri.parse(u), new Bundle()); return null; }
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u));
-            i.setPackage(YTM);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-            return null;
-        } catch (Exception e) { return "YouTube Music nu porneste: " + e.getMessage(); }
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).setPackage(YTM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (getPackageManager().resolveActivity(i, 0) == null) return "YouTube Music nu e pe telefon";
+        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc muzica…") : "fara permisiune";
+        if (why != null) w("! YouTube Music: " + why);
+        return why == null ? null : "deschide YouTube Music pe telefon";
     }
 
     // ---------------- 1.3: a route started from the car's buttons (Road 0.3.2) ----------------
@@ -872,13 +1002,13 @@ public class Car extends Service {
             .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
         boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
-        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i) : "fara permisiune";
+        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
         w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
         return err(why == null ? null : "tap");
     }
 
     /** The map opened through Go, with a small window of ours on the screen meanwhile. Null when it was opened, else why not. */
-    synchronized String goMap(Intent map) {
+    synchronized String goMap(Intent map, final String label) {
         final java.util.concurrent.CountDownLatch d = new java.util.concurrent.CountDownLatch(1);
         Go.err = null; Go.what = map; Go.done = d;
         final android.view.WindowManager wm = getSystemService(android.view.WindowManager.class);
@@ -886,7 +1016,7 @@ public class Car extends Service {
         ui.post(new Runnable() { public void run() {
             try {
                 android.widget.TextView t = new android.widget.TextView(Car.this);
-                t.setText("Road: pornesc traseul…"); t.setTextColor(0xffffffff); t.setTextSize(15); t.setPadding(40, 24, 40, 24); t.setBackgroundColor(0xff1c69d4);
+                t.setText(label); t.setTextColor(0xffffffff); t.setTextSize(15); t.setPadding(40, 24, 40, 24); t.setBackgroundColor(0xff1c69d4);
                 android.view.WindowManager.LayoutParams p = new android.view.WindowManager.LayoutParams(-2, -2, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, android.graphics.PixelFormat.TRANSLUCENT);
                 p.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; p.y = 120;
@@ -902,7 +1032,7 @@ public class Car extends Service {
         boolean came = false;
         try { came = d.await(4, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
         Go.done = null; Go.what = null;
-        return came ? Go.err : "Android nu a lasat harta sa se deschida";
+        return came ? Go.err : "Android nu a lasat aplicatia sa se deschida";
     }
 
     /** "Încearcă traseul" in the app: the same start as from the car, 5 seconds later, to a public place. */
@@ -925,20 +1055,16 @@ public class Car extends Service {
             return err(null);
         }
         final String k = c.optString("k");
-        int i = c.optInt("i", -1);
+        boolean tapped = "jump".equals(what) || "list".equals(what) || "plplay".equals(what) || "resplay".equals(what);
         if ("open".equals(what) || "list".equals(what) || "plplay".equals(what)) {
             if (!"noi".equals(k) && !"leila".equals(k)) return err("playlist necunoscut");
-            plOpen = k;
-            if ("open".equals(what)) {
+            if (!tapped) {
+                plOpen = k;
                 new Thread(new Runnable() { public void run() { try { plLoad(k); } catch (Exception e) { } } }).start();
                 return err(null);
             }
-            Pl p = plLoad(k);
-            if (p.items.isEmpty()) return err(p.err != null ? p.err : "playlist gol");
-            int at = "list".equals(what) ? 0 : i;
-            if (at < 0 || at >= p.items.size()) return err("melodia nu e in playlist");
-            return err(playUri("https://music.youtube.com/watch?v=" + p.items.get(at)[0] + "&list=" + p.id));
         }
+        if (tapped) return playTapped(what, c);
         if ("search".equals(what)) {
             final String q = c.optString("q").trim();
             if (q.isEmpty() || q.length() > 80) return err("cautare goala");
@@ -957,11 +1083,6 @@ public class Car extends Service {
                 resBusy = false;
             } }).start();
             return err(null);
-        }
-        if ("resplay".equals(what)) {
-            String[] it;
-            synchronized (res) { if (i < 0 || i >= res.size()) return err("rezultatul nu mai e"); it = res.get(i); }
-            return err(playUri("https://music.youtube.com/watch?v=" + it[0]));
         }
         return playerCmd(what, c.optInt("n", -1));
     }
