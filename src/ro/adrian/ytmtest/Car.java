@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.5.1";
+    static final String V = "1.6.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -835,7 +835,7 @@ public class Car extends Service {
     String listWith(String vid) {
         String l = lastList;
         if (l == null || vid == null) return null;
-        synchronized (pls) { for (Pl p : pls.values()) if (l.equals(p.id)) for (String[] x : p.items) if (x[0].equals(vid)) return l; }
+        synchronized (pls) { for (Pl p : pls.values()) if (l.equals(p.list)) for (String[] x : p.items) if (x[0].equals(vid)) return l; }
         return null;
     }
 
@@ -907,7 +907,7 @@ public class Car extends Service {
                     int at = "list".equals(what) ? 0 : placeOf(keysOf(items), n, key);
                     if (items.isEmpty()) e = p.err != null ? p.err : "playlist gol";
                     else if (at < 0) e = GONE;
-                    else { lastList = p.id; e = startSong(seq, items.get(at)[0], p.id, items.get(at)[1]); }
+                    else { lastList = p.list; e = startSong(seq, items.get(at)[0], p.list, items.get(at)[1]); }
                 }
             } catch (Exception x) { e = "eroare pe telefon"; w("! " + what + ": " + x); }
             w("masina: " + what + (n >= 0 ? " #" + (n + 1) : "") + (seq != playSeq.get() ? ", inlocuita de alta" : e == null ? "" : " - ! " + e));
@@ -924,7 +924,7 @@ public class Car extends Service {
         return t != null && t.trim().matches("[A-Za-z0-9_-]{12,}") ? t.trim() : null;
     }
 
-    static class Pl { String k, id, name, err; boolean busy; long at; final List<String[]> items = new ArrayList<>(); }
+    static class Pl { String k, id, list, name, err;   /* (list: what YouTube Music is asked to play from; null: none) */ boolean busy; long at; final List<String[]> items = new ArrayList<>(); }
     final java.util.HashMap<String, Pl> pls = new java.util.HashMap<>();
     volatile String plOpen = null;
     final List<String[]> res = new ArrayList<>();   // search results {videoId, title, artist}
@@ -932,17 +932,61 @@ public class Car extends Service {
     volatile boolean resBusy = false;
 
     void dropPlaylists() { synchronized (pls) { pls.clear(); } }
-    // 1.5: YouTube's own tops (Top 100 Music Videos, Romania and Global; updated weekly): the first 50 are read
-    static final String TOP_RO = "PL4fGSI1pDJn6L8lQpfbnXpXUR71uksmP2", TOP_WW = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM";
-    static final long TOP_MS = 6 * 3600000L;   // read again after
-    static final String[] LISTS = { "noi", "leila", "topro", "topww" };
-    static boolean isTop(String k) { return "topro".equals(k) || "topww".equals(k); }
-    String plLink(String k) { return "topro".equals(k) ? TOP_RO : "topww".equals(k) ? TOP_WW : prefs().getString("noi".equals(k) ? "plNoi" : "plLeila", ""); }
-    static String plName(String k) { return "noi".equals(k) ? "Noi" : "topro".equals(k) ? "Top RO" : "topww".equals(k) ? "Top Mondial" : "Leila"; }
+    // 1.6: YouTube Music's own lists of new music (read without an account; in place of 1.5's tops), and Radio: what is
+    // like the song that plays
+    static final String[][] OURS = {
+        { "top", "Top 40", "chart-kiss-profm-zu" },                                // three radio stations' charts in one (Charts.java)
+        { "noutati", "Noutati", "RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA" },   // RELEASED
+        { "hituri", "Hituri", "RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs" },     // The Hit List
+        { "dance", "Dance", "RDCLAK5uy_kLWIr9gv1XLlPbaDS965-Db4TrBoUTxQ8" },       // Chroma: Today's Dance Hits
+        { "rock", "Rock", "RDCLAK5uy_k5vcGRXixxemtzK1eKDS7BeHys7mvYOdk" },         // Maximum Decibels: Today's Rock Hits
+    };
+    static boolean isChart(String k) { return "top".equals(k); }
+    static final long OURS_MS = 6 * 3600000L;   // read again after
+    static final String[] LISTS = { "noi", "leila", "top", "noutati", "hituri", "dance", "rock", "radio" };
+    static String[] ours(String k) { for (String[] o : OURS) if (o[0].equals(k)) return o; return null; }
+    volatile String radioOf = null;             // the song Radio was made from (its video id)
+    String plLink(String k) {
+        if ("radio".equals(k)) return radioOf == null ? "" : "RDAMVM" + radioOf;
+        String[] o = ours(k);
+        return o != null ? o[2] : prefs().getString("noi".equals(k) ? "plNoi" : "plLeila", "");
+    }
+    static String plName(String k) {
+        String[] o = ours(k);
+        return o != null ? o[1] : "noi".equals(k) ? "Noi" : "radio".equals(k) ? "Radio" : "Leila";
+    }
+
+    /** The video id of the song that plays, waited for at most `ms` (it may have to be looked for). */
+    String nowId(long ms) throws InterruptedException {
+        for (long end = System.currentTimeMillis() + ms; ; Thread.sleep(300)) {
+            MediaController y = ytm();
+            MediaMetadata m = y == null ? null : y.getMetadata();
+            if (m != null) {
+                String id = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+                if (id != null && id.matches("[A-Za-z0-9_-]{11}")) return id;
+                String t = m.getString(MediaMetadata.METADATA_KEY_TITLE), a = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
+                id = songId(t == null ? "" : t, a == null ? "" : a);
+                if (id != null) return id;
+            }
+            if (System.currentTimeMillis() > end) return null;
+        }
+    }
+    /** Radio opened: made again from the song that plays, unless that one is already in it. */
+    void radioPick() throws InterruptedException {
+        Pl p;
+        synchronized (pls) { p = pls.get("radio"); if (p == null || p.items.isEmpty()) { p = new Pl(); p.k = "radio"; p.id = ""; p.name = "Radio"; p.busy = true; pls.put("radio", p); } }
+        String id = nowId(8000);
+        synchronized (pls) {
+            if (p.id.isEmpty()) p.busy = false;
+            if (id == null) { if (p.id.isEmpty()) p.err = "porneste intai o melodie: Radio cauta altele ca ea"; return; }
+            for (String[] x : p.items) if (x[0].equals(id)) return;
+            radioOf = id;
+        }
+    }
 
     Pl plLoad(String k) throws Exception {
         String id = listIdOf(plLink(k));
-        if (id == null) throw new Exception("playlist-ul " + plName(k) + " nu e setat pe telefon");
+        if (id == null) throw new Exception("radio".equals(k) ? "porneste intai o melodie" : "playlist-ul " + plName(k) + " nu e setat pe telefon");
         Pl p;
         for (int t = 0; t < 150; t++) {   // another thread is reading it: wait for it (at most 15 s)
             synchronized (pls) { p = pls.get(k); }
@@ -951,20 +995,93 @@ public class Car extends Service {
         }
         synchronized (pls) {
             p = pls.get(k);
-            if (p != null && id.equals(p.id) && (p.busy || (!p.items.isEmpty() && !(isTop(k) && System.currentTimeMillis() - p.at > TOP_MS)))) return p;
-            p = new Pl(); p.k = k; p.id = id; p.name = plName(k); p.busy = true; p.at = System.currentTimeMillis();
+            if (p != null && id.equals(p.id) && (p.busy || (!p.items.isEmpty() && !(ours(k) != null && System.currentTimeMillis() - p.at > OURS_MS)))) return p;
+            p = new Pl(); p.k = k; p.id = id; p.list = isChart(k) ? null : id; p.name = plName(k); p.busy = true; p.at = System.currentTimeMillis();
             pls.put(k, p);
         }
         try {
             org.json.JSONObject b = ctx();
-            b.put("playlistId", id);
+            List<String> ids = isChart(k) ? chartIds() : null;
+            String list = ids == null ? id : null;
+            if (ids != null) try { list = Charts.tempList(ids); } catch (Exception e) { w("! coada " + p.name + ": " + e); }
+            p.list = list;
+            if (list == null) b.put("videoIds", new org.json.JSONArray(ids));   // (no list: the songs alone, each starts by itself)
+            else b.put("playlistId", list);
+            if ("radio".equals(k)) b.put("videoId", id.substring(6));
             List<String[]> got = new ArrayList<>();
-            collectPanel(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())), got);
+            collectPanel(new org.json.JSONObject(http("POST", INNER + (list == null ? "music/get_queue" : "next") + "?prettyPrint=false", b.toString())), got);
             synchronized (pls) { p.items.addAll(got); p.err = got.isEmpty() ? "playlist gol sau privat" : null; }
             w("playlist " + p.name + ": " + got.size() + " melodii");
         } catch (Exception e) { p.err = e.getMessage(); w("! playlist " + p.name + ": " + e); }
         finally { p.busy = false; }
         return p;
+    }
+
+    /** The stations' chart as video ids. A song without a video is looked for once, then kept (the charts change weekly). */
+    List<String> chartIds() throws Exception {
+        List<List<String[]>> charts = new ArrayList<>();
+        List<Integer> weights = new ArrayList<>();
+        String read = "";
+        for (String who : new String[] { "Kiss", "ProFM", "ZU" }) {   // (a station that cannot be read: the others count)
+            List<String[]> l = new ArrayList<>();
+            try { l = "Kiss".equals(who) ? Charts.kiss(http("GET", Charts.KISS, null)) : "ProFM".equals(who) ? Charts.profm(http("GET", Charts.PROFM, null)) : zuSongs(); }
+            catch (Exception e) { w("! topul " + who + ": " + e); }
+            read += (read.isEmpty() ? "" : ", ") + who + " " + l.size();
+            if (!l.isEmpty()) { charts.add(l); weights.add("Kiss".equals(who) ? Charts.W_KISS : "ProFM".equals(who) ? Charts.W_PROFM : Charts.W_ZU); }
+        }
+        final List<Charts.Song> top = Charts.merge(charts, weights, 40);
+        if (top.isEmpty()) throw new Exception("topurile nu au putut fi citite");
+        final org.json.JSONObject was = new org.json.JSONObject(prefs().getString("topIds", "{}")), now = new org.json.JSONObject();
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(5);
+        final String[] ids = new String[top.size()];
+        for (int i = 0; i < ids.length; i++) {
+            final int at = i;
+            final Charts.Song s = top.get(i);
+            ids[i] = s.id != null ? s.id : was.optString(s.artist + "|" + s.title, null);
+            if (ids[i] == null) ex.execute(new Runnable() { public void run() { try { ids[at] = chartSong(s.artist, s.title); } catch (Exception e) { w("! Top 40, cautarea: " + e); } } });
+        }
+        ex.shutdown();
+        ex.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS);
+        java.util.LinkedHashSet<String> o = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < ids.length; i++) {
+            String id = ids[i];
+            if (id == null) continue;
+            o.add(id);
+            if (top.get(i).id == null) now.put(top.get(i).artist + "|" + top.get(i).title, id);
+        }
+        prefs().edit().putString("topIds", now.toString()).apply();
+        w("Top 40: " + read + "; " + o.size() + " din " + top.size() + " gasite");
+        if (o.isEmpty()) throw new Exception("piesele din top nu au fost gasite");
+        return new ArrayList<>(o);
+    }
+    /** Radio ZU's chart {artist, title, video id}: the names as YouTube Music has them. */
+    List<String[]> zuSongs() throws Exception {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        for (int n = 1; n <= Charts.ZU_PAGES; n++) {
+            List<String> l;
+            try { l = Charts.zuIds(http("GET", Charts.ZU + n, null)); }
+            catch (Exception e) { if (ids.isEmpty()) throw e; break; }
+            if (!ids.addAll(l)) break;   // (no new song: the end)
+        }
+        List<String[]> got = new ArrayList<>(), o = new ArrayList<>();
+        if (ids.isEmpty()) return o;
+        org.json.JSONObject b = ctx();
+        b.put("videoIds", new org.json.JSONArray(ids));
+        collectPanel(new org.json.JSONObject(http("POST", INNER + "music/get_queue?prettyPrint=false", b.toString())), got);
+        for (String id : ids) for (String[] x : got) if (x[0].equals(id)) o.add(new String[] { x[2], x[1], id });
+        return o;
+    }
+    String chartSong(String artist, String title) throws Exception {
+        for (String only : new String[] { "EgWKAQIIAWoKEAkQBRAKEAMQBA==", "EgWKAQIQAWoKEAkQBRAKEAMQBA==" }) {   // songs, then videos
+            org.json.JSONObject b = ctx();
+            b.put("query", Charts.query(artist, title));
+            b.put("params", only);
+            List<String[]> got = new ArrayList<>();
+            collectSearch(new org.json.JSONObject(http("POST", INNER + "search?prettyPrint=false", b.toString())), got);
+            String id = Charts.pick(got, artist, title);
+            if (id != null) return id;
+        }
+        return null;
     }
 
     // (a deleted or blocked song is left out; "counterpart": the same song's video, not another one)
@@ -1108,7 +1225,7 @@ public class Car extends Service {
             if (!java.util.Arrays.asList(LISTS).contains(k)) return err("playlist necunoscut");
             if (!tapped) {
                 plOpen = k;
-                new Thread(new Runnable() { public void run() { try { plLoad(k); } catch (Exception e) { } } }).start();
+                new Thread(new Runnable() { public void run() { try { if ("radio".equals(k)) radioPick(); plLoad(k); } catch (Exception e) { } } }).start();
                 return err(null);
             }
         }
@@ -1139,7 +1256,7 @@ public class Car extends Service {
     org.json.JSONObject carState() throws Exception {
         org.json.JSONObject st = playerState();
         org.json.JSONArray lists = new org.json.JSONArray();
-        for (String k : LISTS) if (listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", isTop(k) ? null : listIdOf(plLink(k))));   // (a top has no id: nothing is added to it)   // (id: 1.0.3)
+        for (String k : LISTS) if ("radio".equals(k) || listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", "noi".equals(k) || "leila".equals(k) ? listIdOf(plLink(k)) : null));   // (only the user's own lists have an id: songs are added to them)   // (id: 1.0.3)
         st.put("lists", lists);
         String ok = plOpen;
         if (ok != null) {

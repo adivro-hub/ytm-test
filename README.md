@@ -11,6 +11,9 @@ playlists and the family's names, the forgotten cars, the log under Details. New
   car's port 22 (its address on the hotspot, else 172.16.222.97). From a PC on the tailnet:
   `ssh -p 2222 -i ~/.ssh/x5_mgu root@<the phone's Tailscale IP>`. Not tried in the car yet.
 
+**1.6.0**: in place of the tops, YouTube Music's lists of new music (Noutati, Hituri, Dance, Rock), Top 40 (Kiss FM,
+ProFM and Radio ZU's charts in one), and Radio: songs like the one that plays. Noi and Leila stay.
+
 **1.5.1**: the video id of the song that plays found by its title and artist (YouTube Music does not say it): the car's +
 button (add to a playlist) needs it.
 
