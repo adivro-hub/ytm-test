@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.6.1";
+    static final String V = "1.6.2";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1181,7 +1181,7 @@ public class Car extends Service {
         boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
         String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
         w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
-        return err(why == null ? null : "tap");
+        return err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");   // (1.6.2: started behind the lock: the car says nothing more)
     }
 
     /** The map opened through Go, with a small window of ours on the screen meanwhile. Null when it was opened, else why not. */

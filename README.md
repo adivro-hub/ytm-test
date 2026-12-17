@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.6.2** (Road's place buttons): the phone locked no longer stops the route. `Go` shows over the lock screen and
+starts Google Maps (or Waze) there; the route goes on to the car (Android Auto) without unlocking the phone. The
+notification stays, in case the map still waits for the unlock. Not tried in the car yet.
+
 **1.6.1** (Road 0.3.8): a song tapped in the search's results, or in a list YouTube gives no id for, starts with the
 songs after it as a list of YouTube's own (`watch_videos`, as Top 40's), so the next one follows it instead of YouTube
 Music's own pick. Not tried in the car yet.
