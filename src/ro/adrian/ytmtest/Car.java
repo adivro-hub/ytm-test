@@ -1226,25 +1226,30 @@ public class Car extends Service {
     org.json.JSONObject stopFind(final org.json.JSONObject c) throws Exception {
         final Object id = c.opt("id");
         final String cat = c.optString("cat", ""), q = c.optString("q", "");
-        if (Stops.cat(cat) == null && Stops.pattern(q) == null) return err("cautare goala");
+        if (Stops.cat(cat) == null && Stops.text(q) == null) return err("cautare goala");
+        final String key = prefs(this).getString("placesKey", "");
         final java.io.OutputStream o = carOut;
         new Thread(new Runnable() { public void run() {
             String e = null;
             org.json.JSONArray items = new org.json.JSONArray();
             try {
-                android.location.Location me = here();
-                if (me == null) e = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ? "Telefonul nu are voie la locatie (Road pe telefon)" : "Telefonul nu stie unde e";
+                android.location.Location me = key.isEmpty() ? null : here();
+                if (key.isEmpty()) e = "Pune cheia Google Places in Road pe telefon (Altele)";
+                else if (me == null) e = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ? "Telefonul nu are voie la locatie (Road pe telefon)" : "Telefonul nu stie unde e";
                 else {
                     double[] dest = lastDest();
                     double heading = me.hasBearing() && me.hasSpeed() && me.getSpeed() > 2 ? me.getBearing()
                         : dest != null ? Stops.bearing(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) : Double.NaN;
-                    String body = "data=" + java.net.URLEncoder.encode(Stops.query(cat, q, me.getLatitude(), me.getLongitude()), "UTF-8");
+                    String[] rq = Stops.request(cat, q, me.getLatitude(), me.getLongitude());
                     org.json.JSONObject ans = null;
-                    for (String srv : Stops.SERVERS) {
-                        try { ans = new org.json.JSONObject(httpForm(srv, body)); break; } catch (Exception x) { w("! opriri: " + srv.replaceAll("https://([^/]+).*", "$1") + ": " + x.getMessage()); }
+                    try { ans = new org.json.JSONObject(httpPlaces(rq[0], rq[1], key)); }
+                    catch (Exception x) {
+                        String m = String.valueOf(x.getMessage());
+                        w("! opriri: " + m);
+                        e = m.startsWith("HTTP 400") || m.startsWith("HTTP 403") ? "Google nu primeste cheia (Places API pornit, facturare?)"
+                            : m.startsWith("HTTP 429") ? "Prea multe cautari, mai incearca" : "Google Places nu raspunde";
                     }
-                    if (ans == null) e = "Cautarea locurilor nu raspunde";
-                    else {
+                    if (ans != null) {
                         String[] cc = Stops.cat(cat);
                         for (Stops.Place p : Stops.pick(ans, me.getLatitude(), me.getLongitude(), heading, cc != null ? cc[2] : null))
                             items.put(new org.json.JSONObject().put("n", p.name).put("lat", p.lat).put("lon", p.lon).put("m", p.m).put("ahead", p.ahead));
@@ -1433,21 +1438,22 @@ public class Car extends Service {
         return null;
     }
 
-    /** 1.7.0: a form POST (Overpass); the answer's text. */
-    static String httpForm(String url, String body) throws Exception {
+    /** 1.7.0: a Google Places (new) search: POST JSON with the key in a header (never in the log); the answer's text. */
+    static String httpPlaces(String url, String body, String key) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         try {
             c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setConnectTimeout(10000); c.setReadTimeout(20000);
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-            c.setRequestProperty("User-Agent", "RoadPhone/1.7");
+            c.setConnectTimeout(10000); c.setReadTimeout(15000);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("X-Goog-Api-Key", key);
+            c.setRequestProperty("X-Goog-FieldMask", Stops.FIELDS);
             c.getOutputStream().write(body.getBytes("UTF-8"));
             int code = c.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code);
             java.io.InputStream in = c.getInputStream();
             java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[16384];
-            for (int n; (n = in.read(buf)) > 0; ) { b.write(buf, 0, n); if (b.size() > 4000000) throw new Exception("raspuns prea mare"); }
+            for (int n; (n = in.read(buf)) > 0; ) { b.write(buf, 0, n); if (b.size() > 2000000) throw new Exception("raspuns prea mare"); }
             return b.toString("UTF-8");
         } finally { c.disconnect(); }
     }

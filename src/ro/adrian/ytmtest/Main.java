@@ -167,7 +167,7 @@ public class Main extends Activity {
         final TextView fa = Ui.row(l, "person", FAMILY, "Familia", "", null, () -> open("family"));
         Ui.row(l, "bulb", Ui.AMBER, "Lumina", Light.set(this) ? "Aprinde sau stinge" : "Nu e setată", null, () -> open("light"));
         final TextView pc = Ui.row(l, "pc", SLATE, "Acces de pe PC", "", null, () -> open("pc"));
-        Ui.row(l, "more", 0xff3a4350, "Altele", "Mașini, test traseu, jurnal", null, () -> open("more"));
+        Ui.row(l, "more", 0xff3a4350, "Altele", "Mașini, test traseu, opriri, jurnal", null, () -> open("more"));
         TextView ver = Ui.text(root, "Road telefon " + Car.V, 12, Ui.DIM, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(18), 0, 0);
@@ -464,6 +464,19 @@ public class Main extends Activity {
             c.navTry();
             Ui.toast(this, "Treci pe alt ecran: harta pornește în 5 secunde");
         });
+        final boolean pk = !prefs().getString("placesKey", "").isEmpty();
+        Ui.row(l, "car", Ui.BLUE, "Opriri pe drum", pk ? "Cheia Google Places e pusă" : "Pune cheia Google Places", null, () ->
+            sheet("Google Places", "Butonul Oprire din mașină caută benzinării, restaurante și altele lângă telefon cu cheia ta Google (Places API (New) pornit în Google Cloud). Cheia rămâne pe telefon.", (b, d) -> {
+                final EditText k = Ui.field(b, pk ? "Cheia nouă (goală = cea de acum)" : "Cheia (AIza…)", "", true);
+                Ui.button(b, "Salvează", Ui.BLUE, Ui.TEXT, () -> {
+                    String v = k.getText().toString().trim();
+                    if (v.isEmpty() && pk) { d.dismiss(); return; }
+                    if (!v.matches("[A-Za-z0-9_-]{20,80}")) { Ui.toast(this, "Cheia nu arată bine (de obicei începe cu AIza)"); return; }
+                    prefs().edit().putString("placesKey", v).apply();
+                    d.dismiss(); open("more");
+                });
+                if (pk) Ui.button(b, "Scoate cheia", 0, Ui.RED, () -> { prefs().edit().remove("placesKey").apply(); d.dismiss(); open("more"); });
+            }));
         Ui.row(l, "log", 0xff3a4350, "Jurnal", "Pentru când ceva nu merge", null, () -> open("log"));
     }
 

@@ -7,59 +7,54 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 1.7.0: a stop on the way, asked from the car (Road 0.4.0). The places come from OpenStreetMap (Overpass: free, no
- * key, no account) around the phone's position; the ones ahead (the way the car goes, else towards the destination)
- * first, the nearest first. The route: Google Maps' own route link, the stop as a waypoint before the destination.
- * Plain Java (no Android) so that it can be tried on a PC.
+ * 1.7.0: a stop on the way, asked from the car (Road 0.4.0). The places come from Google Places (the API's new
+ * version, places.googleapis.com: Nearby Search for the car's kinds, Text Search for a typed name) around the phone's
+ * position, with the user's own key (kept on the phone only); the ones ahead (the way the car goes, else towards the
+ * destination) first, the nearest first. The route: Google Maps' own route link, the stop as a waypoint before the
+ * destination. Plain Java (no Android) so that it can be tried on a PC.
  */
 public class Stops {
-    /** the quick categories of the car's buttons: key, the OSM tags, the name of a place without one */
+    /** the quick kinds of the car's buttons: key, Google's place types, the name of a place without one */
     static final String[][] CATS = {
-        { "fuel", "[amenity=fuel]", "Benzinarie" },
-        { "food", "[amenity~\"^(fast_food|restaurant)$\"]", "Restaurant" },
-        { "cafe", "[amenity=cafe]", "Cafenea" },
-        { "pharmacy", "[amenity=pharmacy]", "Farmacie" },
-        { "parking", "[amenity=parking]", "Parcare" },
+        { "fuel", "gas_station", "Benzinarie" },
+        { "food", "restaurant,fast_food_restaurant", "Restaurant" },
+        { "cafe", "cafe,coffee_shop", "Cafenea" },
+        { "pharmacy", "pharmacy", "Farmacie" },
+        { "parking", "parking", "Parcare" },
     };
-    static final String[] SERVERS = { "https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter" };
+    static final String NEARBY = "https://places.googleapis.com/v1/places:searchNearby", TEXT = "https://places.googleapis.com/v1/places:searchText";
+    static final String FIELDS = "places.displayName,places.location,places.businessStatus";
     static final int R_CAT = 8000, R_TEXT = 20000, MAX = 6;
 
     static String[] cat(String k) { for (String[] c : CATS) if (c[0].equals(k)) return c; return null; }
 
-    /** A typed name as a regular expression OSM's names match with or without the Romanian letters; null if nothing. */
-    static String pattern(String q) {
+    /** A typed name, cleaned (no control characters, at most 60); null if too short. */
+    static String text(String q) {
         if (q == null) return null;
-        String s = java.text.Normalizer.normalize(q.toLowerCase(Locale.ROOT), java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        s = s.replaceAll("[^a-z0-9 ]", " ").trim().replaceAll(" +", " ");
+        String s = q.replaceAll("[\\x00-\\x1f]", " ").trim().replaceAll(" +", " ");
         if (s.length() < 2) return null;
-        if (s.length() > 40) s = s.substring(0, 40);
-        StringBuilder b = new StringBuilder();
-        for (char ch : s.toCharArray()) {
-            switch (ch) {
-                case 'a': b.append("(a|ă|â|Ă|Â)"); break;
-                case 'i': b.append("(i|î|Î)"); break;
-                case 's': b.append("(s|ș|ş|Ș|Ş)"); break;
-                case 't': b.append("(t|ț|ţ|Ț|Ţ)"); break;
-                case ' ': b.append("[ '-]?"); break;
-                default: b.append(ch);
-            }
-        }
-        return b.toString();
+        return s.length() > 60 ? s.substring(0, 60) : s;
     }
 
-    /** The Overpass query: a category's places, or the ones named (or of a brand) like the text, around lat, lon. */
-    static String query(String catKey, String text, double lat, double lon) {
-        String at = String.format(Locale.ROOT, "%.6f,%.6f", lat, lon);
-        StringBuilder q = new StringBuilder("[out:json][timeout:15];(");
+    static org.json.JSONObject circle(double lat, double lon, int r) throws org.json.JSONException {
+        return new org.json.JSONObject().put("circle", new org.json.JSONObject()
+            .put("center", new org.json.JSONObject().put("latitude", lat).put("longitude", lon)).put("radius", (double) r));
+    }
+
+    /** The request: { url, body } for a kind's places, or the ones named like the text, around lat, lon; null if nothing. */
+    static String[] request(String catKey, String q, double lat, double lon) throws org.json.JSONException {
         String[] c = cat(catKey);
-        if (c != null) q.append("nwr").append(c[1]).append("(around:").append(R_CAT).append(',').append(at).append(");");
-        else {
-            String p = pattern(text);
-            if (p == null) return null;
-            for (String tag : new String[] { "name", "brand" })
-                q.append("nwr[\"").append(tag).append("\"~\"").append(p).append("\",i](around:").append(R_TEXT).append(',').append(at).append(");");
+        if (c != null) {
+            org.json.JSONArray types = new org.json.JSONArray();
+            for (String t : c[1].split(",")) types.put(t);
+            return new String[] { NEARBY, new org.json.JSONObject().put("includedTypes", types).put("maxResultCount", 20)
+                .put("rankPreference", "DISTANCE").put("languageCode", "ro").put("regionCode", "RO")
+                .put("locationRestriction", circle(lat, lon, R_CAT)).toString() };
         }
-        return q.append(");out center tags 120;").toString();
+        String t = text(q);
+        if (t == null) return null;
+        return new String[] { TEXT, new org.json.JSONObject().put("textQuery", t).put("pageSize", 20)
+            .put("languageCode", "ro").put("regionCode", "RO").put("locationBias", circle(lat, lon, R_TEXT)).toString() };
     }
 
     static double dist(double la1, double lo1, double la2, double lo2) {
@@ -78,23 +73,22 @@ public class Stops {
     static class Place { String name; double lat, lon; int m; boolean ahead; }
 
     /**
-     * Overpass' answer -> at most MAX places: the ones ahead first (heading: the way the car goes in degrees, else NaN),
+     * Google Places' answer -> at most MAX places: the ones ahead first (heading: the way the car goes in degrees, else NaN),
      * each the nearest first; the same name and place once. label: the name of one without a name.
      */
     static List<Place> pick(org.json.JSONObject ans, double lat, double lon, double heading, String label) {
         List<Place> all = new ArrayList<>();
-        org.json.JSONArray els = ans == null ? null : ans.optJSONArray("elements");
+        org.json.JSONArray els = ans == null ? null : ans.optJSONArray("places");
         if (els == null) return all;
         for (int i = 0; i < els.length(); i++) {
             org.json.JSONObject e = els.optJSONObject(i);
             if (e == null) continue;
-            org.json.JSONObject c = e.optJSONObject("center");
-            double la = c != null ? c.optDouble("lat") : e.optDouble("lat"), lo = c != null ? c.optDouble("lon") : e.optDouble("lon");
+            String bs = e.optString("businessStatus", "OPERATIONAL");
+            if (bs.startsWith("CLOSED")) continue;   // (closed for good, or for now)
+            org.json.JSONObject c = e.optJSONObject("location"), dn = e.optJSONObject("displayName");
+            double la = c != null ? c.optDouble("latitude") : Double.NaN, lo = c != null ? c.optDouble("longitude") : Double.NaN;
             if (Double.isNaN(la) || Double.isNaN(lo)) continue;
-            org.json.JSONObject t = e.optJSONObject("tags");
-            String n = t == null ? "" : t.optString("name", t.optString("brand", ""));
-            String br = t == null ? "" : t.optString("brand", "");
-            if (!br.isEmpty() && !n.toLowerCase(Locale.ROOT).contains(br.toLowerCase(Locale.ROOT))) n = br + " " + n;
+            String n = dn == null ? "" : dn.optString("text", "");
             if (n.trim().isEmpty()) n = label == null ? "Loc" : label;
             Place p = new Place();
             p.name = n.trim().length() > 60 ? n.trim().substring(0, 60) : n.trim();
