@@ -106,10 +106,14 @@ public class Stops {
         return all.size() > MAX ? new ArrayList<>(all.subList(0, MAX)) : all;
     }
 
-    /** Google Maps' route link: the stop, then the destination (none: the stop alone), driving, started. */
+    /**
+     * Google Maps' route link (Maps URLs, dir_action=navigate: the navigation started): to the stop, then on to the
+     * destination (none: to the stop alone), driving. 1.7.1: also the place buttons' route: google.navigation: only
+     * opened the map, with Android Auto on, without a route.
+     */
     static String mapsUrl(double sLat, double sLon, double[] dest) {
         String stop = String.format(Locale.ROOT, "%.6f,%.6f", sLat, sLon);
-        if (dest == null) return "google.navigation:q=" + stop + "&mode=d";
+        if (dest == null) return "https://www.google.com/maps/dir/?api=1&destination=" + stop + "&travelmode=driving&dir_action=navigate";
         return "https://www.google.com/maps/dir/?api=1&destination=" + String.format(Locale.ROOT, "%.6f,%.6f", dest[0], dest[1])
             + "&waypoints=" + stop + "&travelmode=driving&dir_action=navigate";
     }

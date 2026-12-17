@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.7.0";
+    static final String V = "1.7.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1171,7 +1171,7 @@ public class Car extends Service {
         boolean waze = "waze".equals(c.optString("app"));
         // 1.7.0: kept for a stop on the way (the route goes on to it after the stop); never logged
         prefs().edit().putString("dLat", String.valueOf(la)).putString("dLon", String.valueOf(lo)).putLong("dAt", System.currentTimeMillis()).apply();
-        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "google.navigation:q=" + at + "&mode=d"))
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : Stops.mapsUrl(la, lo, null)))
             .setPackage(waze ? "com.waze" : "com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (getPackageManager().resolveActivity(i, 0) == null) { w("! navigatie: aplicatia lipseste"); return err((waze ? "Waze" : "Google Maps") + " nu e pe telefon"); }
         // 1.3.1: the notification always, so one tap starts the route whatever Android does with the rest

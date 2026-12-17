@@ -1,5 +1,8 @@
 # Road (phone) - formerly YTM test
 
+**1.7.1**: the place buttons' route opened Google Maps without starting it (Android Auto on): the route now goes as
+a Maps URL with `dir_action=navigate` (as the stops already did), in place of `google.navigation:`. Not tried in the car yet.
+
 **1.7.0** (Road 0.4.0, a stop on the way): the car asks for places near the phone (fuel, food, coffee, pharmacy,
 parking, or a typed name) and the phone looks them up in Google Places (the new API: Nearby Search, Text Search),
 with your own key: Altele -> Opriri pe drum (a Google Cloud project with "Places API (New)" on and billing; the key
