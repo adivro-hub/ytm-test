@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.7.1";
+    static final String V = "1.7.2";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -276,7 +276,7 @@ public class Car extends Service {
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
             hello.put("app", "road-phone"); hello.put("v", V); hello.put("model", android.os.Build.MODEL);
-            hello.put("caps", new org.json.JSONArray().put("listen").put("type").put("nav").put("light").put("stop"));   // (stop: 1.7.0)
+            hello.put("caps", new org.json.JSONArray().put("listen").put("type").put("nav").put("light").put("stop").put("navx"));   // (stop: 1.7.0, navx: 1.7.2)
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -1187,6 +1187,15 @@ public class Car extends Service {
         return err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");   // (1.6.2: started behind the lock: the car says nothing more)
     }
 
+    /** 1.7.2: the car's X: the route ended with Maps' (or Waze's) own Exit button; the destination forgotten. */
+    org.json.JSONObject navStop() throws Exception {
+        prefs().edit().remove("dLat").remove("dLon").remove("dAt").apply();
+        getSystemService(NotificationManager.class).cancel(NOTE_NAV);
+        String e = Listener.navExit();
+        w("navigatie oprita de masina: " + (e == null ? "iesire apasata" : "! " + e));
+        return err(e);
+    }
+
     // ---------------- 1.7.0: a stop on the way (Road 0.4.0) ----------------
     /** The destination a car's place button started, if it is from the last 12 hours: {lat, lon}, else null. */
     double[] lastDest() {
@@ -1330,6 +1339,7 @@ public class Car extends Service {
         if ("nav".equals(what)) return nav(c);
         if ("stop_find".equals(what)) return stopFind(c);
         if ("stop_go".equals(what)) return stopGo(c);
+        if ("nav_stop".equals(what)) return navStop();
         if ("light".equals(what)) {
             if (!Light.set(this)) return err("lumina nu e setata");
             Light.turn(this, c.optBoolean("on"), null);   // (the answer comes with the state)
@@ -1401,6 +1411,8 @@ public class Car extends Service {
         st.put("msgs", msgs);
         org.json.JSONObject li = Light.state(this);
         if (li != null) st.put("light", li);
+        // 1.7.2: a route on in Google Maps or Waze (their navigation notification), for the car's X
+        if (Listener.self != null) { android.service.notification.StatusBarNotification nn = Listener.navNote(); st.put("route", new org.json.JSONObject().put("on", nn != null).put("app", nn == null ? "" : Listener.WAZE.equals(nn.getPackageName()) ? "waze" : "maps")); }
         return st;
     }
 

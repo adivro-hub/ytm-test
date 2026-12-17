@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.7.2** (Road 0.4.1): the car knows when a route is on in Google Maps or Waze (their navigation notification, read
+with the notification access the family's messages already have) and its X ends it with the notification's own Exit
+button; the destination kept for the stops is forgotten. Not tried in the car yet.
+
 **1.7.1**: the place buttons' route opened Google Maps without starting it (Android Auto on): the route now goes as
 a Maps URL with `dir_action=navigate` (as the stops already did), in place of `google.navigation:`. Not tried in the car yet.
 
