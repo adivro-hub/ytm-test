@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.6.1** (Road 0.3.8): a song tapped in the search's results, or in a list YouTube gives no id for, starts with the
+songs after it as a list of YouTube's own (`watch_videos`, as Top 40's), so the next one follows it instead of YouTube
+Music's own pick. Not tried in the car yet.
+
 **1.0** (14.12.2026): the phone's app for the BMW apps (Road, Muzica pasager), cleaned up. The test buttons (A-K, 1-5),
 the 0.4 HTTP server (8765) and the phone dialling the car are gone; what the car uses stays, moved into a foreground
 service (`Car.java`) that runs with the screen off. The screen (`Main.java`): the car's state, the link switch, what

@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.6.0";
+    static final String V = "1.6.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -897,8 +897,9 @@ public class Car extends Service {
                 else if ("jump".equals(what)) e = jumpTo(seq, n, key);
                 else if ("resplay".equals(what)) {
                     String[] it = null;
-                    synchronized (res) { int at = placeOf(keysOf(res), n, key); if (at >= 0) it = res.get(at); }
-                    e = it == null ? GONE : startSong(seq, it[0], null, it[1]);
+                    List<String[]> rest = new ArrayList<>();
+                    synchronized (res) { int at = placeOf(keysOf(res), n, key); if (at >= 0) { it = res.get(at); rest.addAll(res.subList(at, res.size())); } }
+                    e = it == null ? GONE : startSong(seq, it[0], it == null ? null : followList(rest), it[1]);   // (1.6.1: the results after it follow)
                 } else {
                     plOpen = k;
                     Pl p = plLoad(k);
@@ -907,13 +908,24 @@ public class Car extends Service {
                     int at = "list".equals(what) ? 0 : placeOf(keysOf(items), n, key);
                     if (items.isEmpty()) e = p.err != null ? p.err : "playlist gol";
                     else if (at < 0) e = GONE;
-                    else { lastList = p.list; e = startSong(seq, items.get(at)[0], p.list, items.get(at)[1]); }
+                    else {
+                        String l = p.list != null ? p.list : followList(items.subList(at, items.size()));   // (1.6.1: a list YouTube has no id for: the songs after it follow)
+                        lastList = l; e = startSong(seq, items.get(at)[0], l, items.get(at)[1]);
+                    }
                 }
             } catch (Exception x) { e = "eroare pe telefon"; w("! " + what + ": " + x); }
             w("masina: " + what + (n >= 0 ? " #" + (n + 1) : "") + (seq != playSeq.get() ? ", inlocuita de alta" : e == null ? "" : " - ! " + e));
             try { if (o != null) carSend(o, new org.json.JSONObject().put("done", new org.json.JSONObject().put("id", c.opt("id")).put("ok", e == null).put("err", e))); } catch (Exception x) { }
         } });
         return new org.json.JSONObject().put("later", true);
+    }
+    /** 1.6.1: a list of YouTube's own from these songs (the first one: the song tapped), so that the next ones follow it
+     *  in YouTube Music; null when YouTube does not make one (the song then plays alone). */
+    String followList(List<String[]> songs) {
+        if (songs.size() < 2) return null;
+        List<String> ids = new ArrayList<>();
+        for (String[] x : songs) { if (x[0] != null && x[0].matches("[A-Za-z0-9_-]{11}")) ids.add(x[0]); if (ids.size() >= 50) break; }
+        try { return ids.size() < 2 ? null : Charts.tempList(ids); } catch (Exception e) { w("! lista de urmat: " + e); return null; }
     }
     static List<String> keysOf(List<String[]> l) { List<String> k = new ArrayList<>(); for (String[] x : l) k.add(artKey(x[0])); return k; }
 
