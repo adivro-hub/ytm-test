@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.9.0";
+    static final String V = "1.10.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1505,6 +1505,8 @@ public class Car extends Service {
         st.put("msgs", msgs);
         org.json.JSONObject li = Light.state(this);
         if (li != null) st.put("light", li);
+        org.json.JSONObject wx = Wx.state(this);   // (1.10.0: the weather where the phone is)
+        if (wx != null) st.put("wx", wx);
         // 1.7.2: a route on in Google Maps or Waze (their navigation notification), for the car's X
         if (Listener.self != null) { android.service.notification.StatusBarNotification nn = Listener.navNote(); st.put("route", new org.json.JSONObject().put("on", nn != null).put("app", nn == null ? "" : Listener.WAZE.equals(nn.getPackageName()) ? "waze" : "maps")); }
         return st;
