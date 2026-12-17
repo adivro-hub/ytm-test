@@ -1,5 +1,10 @@
 # Road (phone) - formerly YTM test
 
+**1.8.1**: a route from the car's place buttons: with the phone unlocked, Google Maps stayed at the route's preview (its
+Start), locked it navigated. Now Road checks that Maps navigates (its notification with an Exit button) and, if not, asks
+once more with Maps' task started afresh; the log says how it went ("navigatia confirmata", or Maps' notification buttons).
+The rest of a start no longer keeps the car's next command waiting.
+
 **1.8.0**: a stop on the way (Road 0.4.3) is looked for along the route to the destination the car started: the route
 from Google's Routes API (the same key: turn on "Routes API" for it), then the kind or the name along it (Places' Text
 Search along a route), each place with its detour (the drive here -> it -> the destination, less the route's own) and the

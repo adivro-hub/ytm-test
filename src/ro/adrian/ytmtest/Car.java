@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.8.0";
+    static final String V = "1.8.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1185,20 +1185,66 @@ public class Car extends Service {
             .setContentTitle("Pornește traseul: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge dacă nu s-a deschis " + (waze ? "Waze" : "Google Maps"))
             .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
-        boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
-        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
-        String why2 = "";
+        final boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
+        final String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
+        final String head = "navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite");
+        final int gen = ++navGen;
         if (!waze && (why == null || why.startsWith("telefon blocat, harta"))) {
-            try { Thread.sleep(1500); } catch (InterruptedException e) { }
-            String w2 = goMap(go, "Road: pornesc navigația…");
-            why2 = w2 == null ? ", navigatia pornita" : ", ! pas 2: " + w2;
-        }
-        w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + why2 + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
+            // 1.8.1: the rest in its own thread (the car's next command is not kept waiting): google.navigation: on the same
+            // place, then whether Maps really navigates (its notification with an Exit button); else once more, Maps' task
+            // started afresh (unlocked, Maps stayed at the route's preview, its Start; locked, it navigated)
+            final Intent g = go;
+            final String at2 = at;
+            new Thread(new Runnable() { public void run() {
+                String r = head;
+                try {
+                    Thread.sleep(1500);
+                    if (gen != navGen) { w(r + ", inlocuita"); return; }
+                    String w2 = goMap(g, "Road: pornesc navigația…");
+                    r += w2 == null ? ", pas 2 ok" : ", ! pas 2: " + w2;
+                    if (navWait(gen, 7000)) { w(r + ", navigatia confirmata"); return; }
+                    if (gen != navGen) { w(r + ", inlocuita"); return; }
+                    r += ", fara navigatie (" + navSeen() + ")";
+                    Intent g3 = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + at2 + "&mode=d"))
+                        .setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    String w3 = goMap(g3, "Road: pornesc navigația din nou…");
+                    r += w3 == null ? ", pas 3 ok" : ", ! pas 3: " + w3;
+                    r += navWait(gen, 8000) ? ", navigatia confirmata" : gen != navGen ? ", inlocuita" : ", ! tot fara navigatie (" + navSeen() + ")";
+                } catch (Exception e) { r += ", ! " + e.getClass().getSimpleName(); }
+                w(r);
+            } }).start();
+        } else w(head);
         return err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");   // (1.6.2: started behind the lock: the car says nothing more)
+    }
+    volatile int navGen;
+    /** 1.8.1: true once Maps or Waze navigates (its notification has an Exit button), within ms; false if not or replaced */
+    boolean navWait(int gen, long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end && gen == navGen) {
+            android.service.notification.StatusBarNotification s = Listener.navNote();
+            if (s != null && Listener.exitAction(s.getNotification()) != null) return true;
+            try { Thread.sleep(500); } catch (InterruptedException e) { return false; }
+        }
+        return false;
+    }
+    /** 1.8.1: what Maps shows, for the log: its notification's buttons only (never its title: the place) */
+    String navSeen() {
+        if (Listener.self == null) return "fara acces la notificari";
+        android.service.notification.StatusBarNotification s = Listener.navNote();
+        if (s == null) return "nicio notificare Maps";
+        Notification n = s.getNotification();
+        StringBuilder b = new StringBuilder("butoane:");
+        if (n.actions == null || n.actions.length == 0) b.append(" niciunul");
+        else for (int k = 0; k < n.actions.length && k < 4; k++) {
+            String t = n.actions[k] == null ? "" : Listener.plain(n.actions[k].title);
+            b.append(' ').append(t.length() > 24 ? t.substring(0, 24) : t).append(k < n.actions.length - 1 ? "," : "");
+        }
+        return b.toString();
     }
 
     /** 1.7.2: the car's X: the route ended with Maps' (or Waze's) own Exit button; the destination forgotten. */
     org.json.JSONObject navStop() throws Exception {
+        navGen++;   // (1.8.1: a start still trying gives up)
         prefs().edit().remove("dLat").remove("dLon").remove("dAt").apply();
         getSystemService(NotificationManager.class).cancel(NOTE_NAV);
         String e = Listener.navExit();
