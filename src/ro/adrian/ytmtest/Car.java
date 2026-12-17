@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.8.2";
+    static final String V = "1.8.3";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1202,8 +1202,11 @@ public class Car extends Service {
                     if (gen != navGen) { w(r + ", inlocuita"); return; }
                     String w2 = goMap(g, "Road: pornesc navigația…");
                     r += w2 == null ? ", pas 2 ok" : ", ! pas 2: " + w2;
-                    if (navWait(gen, 7000)) { w(r + ", navigatia confirmata"); return; }
+                    // 1.8.3: Maps may take 10 s and more to navigate (locked, with Android Auto); the third ask, Maps' task
+                    // started afresh, only with the phone unlocked (locked, it could cut short a start still on its way)
+                    if (navWait(gen, 15000)) { w(r + ", navigatia confirmata"); return; }
                     if (gen != navGen) { w(r + ", inlocuita"); return; }
+                    if (getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { w(r + ", ! fara navigatie in 15 s, telefon blocat (" + navSeen() + ")"); return; }
                     r += ", fara navigatie (" + navSeen() + ")";
                     Intent g3 = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + at2 + "&mode=d"))
                         .setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
@@ -1309,7 +1312,8 @@ public class Car extends Service {
                     // 1.8.0: a stop with the destination known: along the route, with each place's detour (Road 0.4.3)
                     boolean along = false;
                     if (!isDest) {
-                        if (dest == null || Stops.dist(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) < 1000) note = "Detour unknown: the phone has no destination";
+                        if (dest == null) note = "Detour unknown: the phone has no destination";
+                        else if (Stops.dist(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) < 1000) note = "Near the destination: the places around the phone";   // (1.8.3)
                         else {
                             Object[] rt = null;
                             try { rt = Stops.route(new org.json.JSONObject(httpPlaces(Stops.ROUTES, Stops.routeBody(me.getLatitude(), me.getLongitude(), dest[0], dest[1]), key, Stops.ROUTE_FIELDS))); }

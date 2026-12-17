@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.8.3**: a route from the car: Maps is given 15 s to navigate (locked, with Android Auto, it can take over 10 s) and
+the third ask (Maps started afresh) only with the phone unlocked: locked, it could cut short a start on its way. A stop
+asked within 1 km of the destination: the places around the phone, said so (no longer "no destination").
+
 **1.8.2**: "Verifică cheia" (Altele, Opriri pe drum): one small ask to Google Places and one to the Routes API with the key,
 each "OK" or Google's reason in plain words (the API not enabled, the key restricted, no billing, a wrong key). The key
 stays on the phone; the log says only ok or not.
