@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.8.4**: Maps opened without the route (unlocked and locked): the map was started from Go's onCreate, before Go was on
+the screen, and Android 15+ may then only bring Maps to the front without its intent. Now Go starts it once its window
+is focused (1.5 s at most), with the background start allowed in its options.
+
 **1.8.3**: a route from the car: Maps is given 15 s to navigate (locked, with Android Auto, it can take over 10 s) and
 the third ask (Maps started afresh) only with the phone unlocked: locked, it could cut short a start on its way. A stop
 asked within 1 km of the destination: the places around the phone, said so (no longer "no destination").

@@ -18,20 +18,38 @@ public class Go extends Activity {
     static volatile CountDownLatch done;
     static volatile String err;
 
+    private Intent i;
+    private CountDownLatch d;
+    private boolean sent;
+
     @Override protected void onCreate(Bundle b) {
         if (android.os.Build.VERSION.SDK_INT >= 27) { setTurnScreenOn(true); setShowWhenLocked(true); }   // (1.6.2: over the lock screen too)
         super.onCreate(b);
-        Intent i = what;
-        CountDownLatch d = done;
+        i = what; d = done;
         what = null;
-        if (i != null && d != null) {
-            // 1.6.2: the phone locked (in a pocket, the usual case in the car) no longer stops it: the map is started behind the
-            // lock screen; Google Maps and Waze take the route from it and the car shows it (Android Auto). Said as "locked"
-            // so the notification stays, in case the map waits for the phone to be unlocked
-            boolean locked = getSystemService(KeyguardManager.class).isKeyguardLocked();
-            try { startActivity(i); err = locked ? "telefon blocat, harta pornita in spate" : null; } catch (Exception e) { err = String.valueOf(e.getMessage()); }
-            d.countDown();
-        }
+        if (i == null || d == null) { finish(); return; }
+        // 1.8.4: the map is started once this one is on the screen (its window focused), no longer from onCreate: there,
+        // Android 15+ may only bring Maps to the front without its intent (Maps opened, no route); 1.5 s at most
+        new android.os.Handler(getMainLooper()).postDelayed(new Runnable() { public void run() { send(); } }, 1500);
+    }
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) new android.os.Handler(getMainLooper()).postDelayed(new Runnable() { public void run() { send(); } }, 150);
+    }
+    private void send() {
+        if (sent) return;
+        sent = true;
+        // 1.6.2: the phone locked (in a pocket, the usual case in the car) no longer stops it: the map is started behind the
+        // lock screen; Google Maps and Waze take the route from it and the car shows it (Android Auto). Said as "locked"
+        // so the notification stays, in case the map waits for the phone to be unlocked
+        boolean locked = getSystemService(KeyguardManager.class).isKeyguardLocked();
+        try {
+            android.os.Bundle o = null;
+            if (android.os.Build.VERSION.SDK_INT >= 34) o = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+            startActivity(i, o);
+            err = locked ? "telefon blocat, harta pornita in spate" : null;
+        } catch (Exception e) { err = String.valueOf(e.getMessage()); }
+        d.countDown();
         finish();
     }
 }
