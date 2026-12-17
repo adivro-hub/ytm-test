@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.8.1";
+    static final String V = "1.8.2";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";

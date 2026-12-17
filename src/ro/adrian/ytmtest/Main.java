@@ -466,7 +466,7 @@ public class Main extends Activity {
         });
         final boolean pk = !prefs().getString("placesKey", "").isEmpty();
         Ui.row(l, "car", Ui.BLUE, "Opriri pe drum", pk ? "Cheia Google Places e pusă" : "Pune cheia Google Places", null, () ->
-            sheet("Google Places", "Butonul Oprire din mașină caută benzinării, restaurante și altele lângă telefon cu cheia ta Google (Places API (New) pornit în Google Cloud). Cheia rămâne pe telefon.", (b, d) -> {
+            sheet("Google Places", "Butonul + din mașină caută benzinării, restaurante și altele pe traseu cu cheia ta Google: Places API (New) pentru locuri, Routes API pentru ocol, pornite în Google Cloud. Cheia rămâne pe telefon.", (b, d) -> {
                 final EditText k = Ui.field(b, pk ? "Cheia nouă (goală = cea de acum)" : "Cheia (AIza…)", "", true);
                 Ui.button(b, "Salvează", Ui.BLUE, Ui.TEXT, () -> {
                     String v = k.getText().toString().trim();
@@ -474,6 +474,26 @@ public class Main extends Activity {
                     if (!v.matches("[A-Za-z0-9_-]{20,80}")) { Ui.toast(this, "Cheia nu arată bine (de obicei începe cu AIza)"); return; }
                     prefs().edit().putString("placesKey", v).apply();
                     d.dismiss(); open("more");
+                });
+                // 1.8.2: Places (the places) and Routes (the detour), each OK or why not
+                final TextView res = Ui.text(b, "", 14, Ui.DIM, false);
+                Ui.button(b, "Verifică cheia", Ui.GREY, Ui.TEXT, () -> {
+                    String v = k.getText().toString().trim();
+                    final String key = v.isEmpty() ? prefs().getString("placesKey", "") : v;
+                    if (!key.matches("[A-Za-z0-9_-]{20,80}")) { res.setText(key.isEmpty() ? "Pune întâi cheia" : "Cheia nu arată bine (de obicei începe cu AIza)"); return; }
+                    res.setText("Întreb Google…");
+                    final Car car = Car.self;
+                    new Thread(() -> {
+                        String t;
+                        try {
+                            android.location.Location me = car == null ? null : car.here();
+                            String[] r = Stops.check(key, me == null ? Double.NaN : me.getLatitude(), me == null ? 0 : me.getLongitude());
+                            t = "Places (locurile): " + r[0] + "\nRoutes (ocolul): " + r[1];
+                        } catch (Exception x) { t = "Eroare pe telefon"; }
+                        final String tt = t;
+                        runOnUiThread(() -> res.setText(tt));
+                        if (car != null) car.w("cheie verificata: places " + (tt.contains("Places (locurile): OK") ? "ok" : "nu") + ", routes " + (tt.contains("Routes (ocolul): OK") ? "ok" : "nu"));
+                    }).start();
                 });
                 if (pk) Ui.button(b, "Scoate cheia", 0, Ui.RED, () -> { prefs().edit().remove("placesKey").apply(); d.dismiss(); open("more"); });
             }));

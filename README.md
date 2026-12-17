@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.8.2**: "Verifică cheia" (Altele, Opriri pe drum): one small ask to Google Places and one to the Routes API with the key,
+each "OK" or Google's reason in plain words (the API not enabled, the key restricted, no billing, a wrong key). The key
+stays on the phone; the log says only ok or not.
+
 **1.8.1**: a route from the car's place buttons: with the phone unlocked, Google Maps stayed at the route's preview (its
 Start), locked it navigated. Now Road checks that Maps navigates (its notification with an Exit button) and, if not, asks
 once more with Maps' task started afresh; the log says how it went ("navigatia confirmata", or Maps' notification buttons).
