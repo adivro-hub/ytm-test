@@ -458,6 +458,16 @@ public class Main extends Activity {
                 Ui.button(b, "Uită-le", DANGER, Ui.RED, () -> { prefs().edit().remove("cars").apply(); d.dismiss(); open("more"); });
                 Ui.button(b, "Renunță", Ui.GREY, Ui.TEXT, d::dismiss);
             }));
+        // 1.9.0: the accessibility service that presses Google Maps' Start (Starter)
+        Ui.row(l, "car", Starter.on() ? Ui.BLUE : SLATE, "Pornire automată", Starter.on() ? "Pornită: Road apasă Start în Google Maps" : "Oprită: Maps așteaptă Start pe telefon", null, () ->
+            sheet("Pornire automată", "Google Maps se oprește la traseu și așteaptă Start. Road îl poate apăsa singur, doar în Google Maps și doar 30 de secunde după ce mașina cere un traseu.\n\n"
+                + "Pornește: Setări, Accesibilitate, Aplicații instalate (sau Servicii descărcate), Road, Pornit.\n\n"
+                + "Dacă e gri: Setări, Aplicații, Road, meniul ⋮ din dreapta sus, Permite setările restricționate, apoi din nou Accesibilitate.", (b, d) -> {
+                Ui.button(b, "Deschide Accesibilitate", Ui.BLUE, Ui.TEXT, () -> { d.dismiss();
+                    try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception x) { Ui.toast(this, "Deschide Setări, Accesibilitate"); } });
+                Ui.button(b, "Informații aplicație", Ui.GREY, Ui.TEXT, () -> { d.dismiss();
+                    try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName()))); } catch (Exception x) { } });
+            }));
         Ui.row(l, "car", Ui.BLUE, "Încearcă traseul", "Harta pornește peste 5 secunde", null, () -> {
             Car c = Car.self;
             if (c == null) { Ui.toast(this, "Pornește întâi legătura cu mașina"); return; }

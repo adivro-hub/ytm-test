@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="road_start_desc">Când mașina cere un traseu, Road apasă Start în Google Maps, ca navigația să pornească fără telefonul în mână. Nu citește și nu atinge nimic altceva, doar ecranele Google Maps, și doar în cele 30 de secunde de după cererea mașinii.</string>
+</resources>

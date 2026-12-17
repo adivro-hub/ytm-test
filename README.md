@@ -1,5 +1,11 @@
 # Road (phone) - formerly YTM test
 
+**1.9.0**: "Pornire automată" (Altele): Google Maps stopped at the route's preview for every route the car asked, however
+it was asked. Road's accessibility service (turned on in Settings, Accessibility, Road) presses its Start: only in Google
+Maps and only for 30 s after the car asked a route or a stop. Its log line says "Start apasat", or the ids of Maps'
+buttons it saw (never their texts). Installed from outside a store, Android may grey it out: App info, ⋮, Allow
+restricted settings. Built with resources now (res/, compiled by Debian's aapt in build-linux.sh).
+
 **1.8.4**: Maps opened without the route (unlocked and locked): the map was started from Go's onCreate, before Go was on
 the screen, and Android 15+ may then only bring Maps to the front without its intent. Now Go starts it once its window
 is focused (1.5 s at most), with the background start allowed in its options.

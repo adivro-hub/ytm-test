@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.8.4";
+    static final String V = "1.9.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1186,6 +1186,7 @@ public class Car extends Service {
             .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
         final boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
+        if (!waze && Starter.on()) Starter.arm(this, 30000);   // (1.9.0: Maps' Start pressed by the accessibility service)
         final String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
         final String head = "navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite");
         final int gen = ++navGen;
@@ -1204,6 +1205,11 @@ public class Car extends Service {
                     r += w2 == null ? ", pas 2 ok" : ", ! pas 2: " + w2;
                     // 1.8.3: Maps may take 10 s and more to navigate (locked, with Android Auto); the third ask, Maps' task
                     // started afresh, only with the phone unlocked (locked, it could cut short a start still on its way)
+                    if (Starter.on()) {   // 1.9.0: the service presses Start; no third ask (it would close the preview)
+                        boolean ok = navWait(gen, 28000);
+                        w(r + (ok ? ", navigatia confirmata" : gen != navGen ? ", inlocuita" : ", ! fara navigatie (" + navSeen() + "; " + Starter.missed() + ")"));
+                        return;
+                    }
                     if (navWait(gen, 15000)) { w(r + ", navigatia confirmata"); return; }
                     if (gen != navGen) { w(r + ", inlocuita"); return; }
                     if (getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { w(r + ", ! fara navigatie in 15 s, telefon blocat (" + navSeen() + ")"); return; }
@@ -1248,6 +1254,7 @@ public class Car extends Service {
     /** 1.7.2: the car's X: the route ended with Maps' (or Waze's) own Exit button; the destination forgotten. */
     org.json.JSONObject navStop() throws Exception {
         navGen++;   // (1.8.1: a start still trying gives up)
+        Starter.disarm();
         prefs().edit().remove("dLat").remove("dLon").remove("dAt").apply();
         getSystemService(NotificationManager.class).cancel(NOTE_NAV);
         String e = Listener.navExit();
@@ -1375,6 +1382,7 @@ public class Car extends Service {
             .setContentTitle("Oprire: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge dacă nu s-a deschis Google Maps")
             .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
+        if (Starter.on()) Starter.arm(this, 30000);   // (1.9.0: its Start too)
         String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: adaug oprirea…") : "fara permisiune";
         w("oprire ceruta de masina: " + (dest != null ? "cu destinatia dupa" : "doar oprirea") + (why == null ? "" : " - " + why));
         org.json.JSONObject r = err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");
