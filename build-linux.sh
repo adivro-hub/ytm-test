@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds ytm-test.apk on Linux without the Android SDK: compiled against Robolectric's android-all (Maven Central),
+# lambdas turned into classes by Retrolambda (run on Java 8: JAVA8, against android-all 10, whose classes Java 8 reads),
 # dexed with dalvik-dx, the binary manifest made by pyaxml, signed (v1 + v2) with apksig. TOOLS = the folder with the jars.
 set -e
 T="${TOOLS:?set TOOLS to the folder with android-all, dalvik-dx, apksig and signer/}"
@@ -11,7 +12,7 @@ ET.register_namespace('android','http://schemas.android.com/apk/res/android')
 # Android reads android: attributes in resource-id order and skips any out of order (0.3.2 lost label and permission)
 IDS = {'label': 0x1010001, 'name': 0x1010003, 'permission': 0x1010006, 'exported': 0x1010010, 'minSdkVersion': 0x101020c,
        'versionCode': 0x101021b, 'versionName': 0x101021c, 'targetSdkVersion': 0x1010270, 'allowBackup': 0x1010280,
-       'theme': 0x1010000, 'windowSoftInputMode': 0x101022b, 'foregroundServiceType': 0x1010599, 'mimeType': 0x1010026}
+       'theme': 0x1010000, 'taskAffinity': 0x1010012, 'excludeFromRecents': 0x1010017, 'scheme': 0x1010027, 'host': 0x1010028, 'noHistory': 0x101022d, 'windowSoftInputMode': 0x101022b, 'foregroundServiceType': 0x1010599, 'mimeType': 0x1010026}
 A = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
 for e in root.iter():
@@ -22,6 +23,7 @@ for e in root.iter():
 a = pyaxml.AXML(); a.from_xml(root)
 open('build/AndroidManifest.xml','wb').write(a.pack())"
 javac -nowarn -source 8 -target 8 -cp "$AJ" -d build/classes $(find src -name "*.java") 2>&1 | grep -v "^Picked up\|warning: \[options\]\|^[0-9] warning" || true
+"${JAVA8:-/usr/lib/jvm/java-8-openjdk-amd64}/bin/java" -Dretrolambda.inputDir=build/classes -Dretrolambda.classpath="build/classes:$T/android-all-10-robolectric-5803371.jar" -Dretrolambda.defaultMethods=true -jar "$T/retrolambda.jar" 2>&1 | grep -v "^Picked up" | tail -3
 java -cp "$T/dalvik-dx-16.0.1.jar" com.android.dx.command.Main --dex --min-sdk-version=26 --output=build/classes.dex build/classes 2>&1 | grep -v "^Picked up" || true
 # dx turns Java lambdas into invoke-custom + LambdaMetafactory, which Android does not have (crash on start): no lambdas
 if grep -q LambdaMetafactory build/classes.dex; then echo "lambdas in the code: use anonymous classes"; exit 1; fi
