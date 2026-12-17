@@ -15,6 +15,17 @@ IDS = {'label': 0x1010001, 'name': 0x1010003, 'permission': 0x1010006, 'exported
        'theme': 0x1010000, 'taskAffinity': 0x1010012, 'excludeFromRecents': 0x1010017, 'scheme': 0x1010027, 'host': 0x1010028, 'noHistory': 0x101022d, 'windowSoftInputMode': 0x101022b, 'foregroundServiceType': 0x1010599, 'mimeType': 0x1010026}
 A = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
+# values aapt2 would turn into numbers and references (as text Android refuses the package: 1.7.0's first build)
+VAL = {'theme': {'@android:style/Theme.Material.NoActionBar': '@android:0103022E', '@android:style/Theme.Translucent.NoTitleBar': '@android:01030010'},
+       'windowSoftInputMode': {'adjustResize': '0x10'}}
+FGS = {'dataSync': 1, 'mediaPlayback': 2, 'phoneCall': 4, 'location': 8, 'connectedDevice': 0x10, 'mediaProjection': 0x20, 'camera': 0x40, 'microphone': 0x80}
+for e in root.iter():
+    for k, v in list(e.attrib.items()):
+        n = k[len(A):] if k.startswith(A) else None
+        if n == 'foregroundServiceType': e.set(k, hex(sum(FGS[x] for x in v.split('|'))))
+        elif n in VAL:
+            if v not in VAL[n]: raise SystemExit('add android:' + n + '=' + v + ' to build-linux.sh')
+            e.set(k, VAL[n][v])
 for e in root.iter():
     for k in e.attrib:
         if k.startswith(A) and k[len(A):] not in IDS: raise SystemExit('add the resource id of android:' + k[len(A):] + ' to build-linux.sh')
