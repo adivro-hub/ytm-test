@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.10.0**: the weather where the phone is, for Road 0.4.5: Open-Meteo (free, no key), at most every 15 minutes while
+the car is linked, the place rounded to about 1 km and never logged. Sent to the car: °C, the sky, the rain or snow due,
+and the next 4 hours (°C, the sky, the chance of rain).
+
 **1.9.0**: "Pornire automată" (Altele): Google Maps stopped at the route's preview for every route the car asked, however
 it was asked. Road's accessibility service (turned on in Settings, Accessibility, Road) presses its Start: only in Google
 Maps and only for 30 s after the car asked a route or a stop. Its log line says "Start apasat", or the ids of Maps'
