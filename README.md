@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.7.3** (Road 0.4.2): another destination typed in the car: the same Google Places search (Text Search), wider
+(50 km), in Google's own order, each place with its short address; the one picked starts as the place buttons' routes.
+Not tried in the car yet.
+
 **1.7.2** (Road 0.4.1): the car knows when a route is on in Google Maps or Waze (their navigation notification, read
 with the notification access the family's messages already have) and its X ends it with the notification's own Exit
 button; the destination kept for the stops is forgotten. Not tried in the car yet.

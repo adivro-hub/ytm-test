@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.7.2";
+    static final String V = "1.7.3";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1235,6 +1235,7 @@ public class Car extends Service {
     org.json.JSONObject stopFind(final org.json.JSONObject c) throws Exception {
         final Object id = c.opt("id");
         final String cat = c.optString("cat", ""), q = c.optString("q", "");
+        final boolean isDest = c.optBoolean("dest");   // (1.7.3: a destination typed in the car)
         if (Stops.cat(cat) == null && Stops.text(q) == null) return err("cautare goala");
         final String key = prefs(this).getString("placesKey", "");
         final java.io.OutputStream o = carOut;
@@ -1249,7 +1250,7 @@ public class Car extends Service {
                     double[] dest = lastDest();
                     double heading = me.hasBearing() && me.hasSpeed() && me.getSpeed() > 2 ? me.getBearing()
                         : dest != null ? Stops.bearing(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) : Double.NaN;
-                    String[] rq = Stops.request(cat, q, me.getLatitude(), me.getLongitude());
+                    String[] rq = Stops.request(cat, q, me.getLatitude(), me.getLongitude(), isDest);
                     org.json.JSONObject ans = null;
                     try { ans = new org.json.JSONObject(httpPlaces(rq[0], rq[1], key)); }
                     catch (Exception x) {
@@ -1260,8 +1261,8 @@ public class Car extends Service {
                     }
                     if (ans != null) {
                         String[] cc = Stops.cat(cat);
-                        for (Stops.Place p : Stops.pick(ans, me.getLatitude(), me.getLongitude(), heading, cc != null ? cc[2] : null))
-                            items.put(new org.json.JSONObject().put("n", p.name).put("lat", p.lat).put("lon", p.lon).put("m", p.m).put("ahead", p.ahead));
+                        for (Stops.Place p : Stops.pick(ans, me.getLatitude(), me.getLongitude(), isDest ? Double.NaN : heading, cc != null ? cc[2] : null, isDest))
+                            items.put(new org.json.JSONObject().put("n", p.name).put("a", p.addr).put("lat", p.lat).put("lon", p.lon).put("m", p.m).put("ahead", p.ahead));
                         w("opriri: " + items.length() + " gasite");   // (never what nor where)
                     }
                 }
