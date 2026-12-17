@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.7.4**: the place buttons' route stopped at Google Maps' preview (its Start on the phone): now the Maps link sets the
+destination, then 1.5 s later `google.navigation:` on the same place starts the navigation; the notification's tap
+starts it too. Waze as before. Not tried in the car yet.
+
 **1.7.3** (Road 0.4.2): another destination typed in the car: the same Google Places search (Text Search), wider
 (50 km), in Google's own order, each place with its short address; the one picked starts as the place buttons' routes.
 Not tried in the car yet.

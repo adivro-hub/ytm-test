@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.7.3";
+    static final String V = "1.7.4";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1174,16 +1174,26 @@ public class Car extends Service {
         Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : Stops.mapsUrl(la, lo, null)))
             .setPackage(waze ? "com.waze" : "com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (getPackageManager().resolveActivity(i, 0) == null) { w("! navigatie: aplicatia lipseste"); return err((waze ? "Waze" : "Google Maps") + " nu e pe telefon"); }
+        // 1.7.4: the Maps link sets the destination but stops at the route's preview (its Start on the phone); then
+        // google.navigation: on the same place starts the navigation itself (as the notification's tap did before 1.7.1)
+        Intent go = waze ? i : new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=" + at + "&mode=d"))
+            .setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // 1.3.1: the notification always, so one tap starts the route whatever Android does with the rest
         NotificationManager nm = getSystemService(NotificationManager.class);
         String name = c.optString("name", "").replaceAll("[\\x00-\\x1f]", " ");
         nm.notify(NOTE_NAV, new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_directions)
             .setContentTitle("Pornește traseul: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge dacă nu s-a deschis " + (waze ? "Waze" : "Google Maps"))
-            .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+            .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
         boolean lit = getSystemService(android.os.PowerManager.class).isInteractive();
         String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
-        w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
+        String why2 = "";
+        if (!waze && (why == null || why.startsWith("telefon blocat, harta"))) {
+            try { Thread.sleep(1500); } catch (InterruptedException e) { }
+            String w2 = goMap(go, "Road: pornesc navigația…");
+            why2 = w2 == null ? ", navigatia pornita" : ", ! pas 2: " + w2;
+        }
+        w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + why2 + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
         return err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");   // (1.6.2: started behind the lock: the car says nothing more)
     }
 
