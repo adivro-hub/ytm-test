@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.6.2";
+    static final String V = "1.7.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -276,7 +276,7 @@ public class Car extends Service {
         try {
             org.json.JSONObject hello = new org.json.JSONObject();
             hello.put("app", "road-phone"); hello.put("v", V); hello.put("model", android.os.Build.MODEL);
-            hello.put("caps", new org.json.JSONArray().put("listen").put("type").put("nav").put("light"));
+            hello.put("caps", new org.json.JSONArray().put("listen").put("type").put("nav").put("light").put("stop"));   // (stop: 1.7.0)
             carSend(o, new org.json.JSONObject().put("hello", hello));
             final java.net.Socket fs = s;
             new Thread(new Runnable() { public void run() {
@@ -1168,6 +1168,8 @@ public class Car extends Service {
         if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return err("loc gresit");
         String at = String.format(Locale.ROOT, "%.6f,%.6f", la, lo);
         boolean waze = "waze".equals(c.optString("app"));
+        // 1.7.0: kept for a stop on the way (the route goes on to it after the stop); never logged
+        prefs().edit().putString("dLat", String.valueOf(la)).putString("dLon", String.valueOf(lo)).putLong("dAt", System.currentTimeMillis()).apply();
         Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(waze ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "google.navigation:q=" + at + "&mode=d"))
             .setPackage(waze ? "com.waze" : "com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (getPackageManager().resolveActivity(i, 0) == null) { w("! navigatie: aplicatia lipseste"); return err((waze ? "Waze" : "Google Maps") + " nu e pe telefon"); }
@@ -1182,6 +1184,100 @@ public class Car extends Service {
         String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: pornesc traseul…") : "fara permisiune";
         w("navigatie ceruta de masina: " + (why == null ? "harta deschisa" : "! " + why) + (lit ? "" : ", ecranul era stins") + (nm.areNotificationsEnabled() ? "" : ", notificarile sunt oprite"));
         return err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");   // (1.6.2: started behind the lock: the car says nothing more)
+    }
+
+    // ---------------- 1.7.0: a stop on the way (Road 0.4.0) ----------------
+    /** The destination a car's place button started, if it is from the last 12 hours: {lat, lon}, else null. */
+    double[] lastDest() {
+        android.content.SharedPreferences p = prefs();
+        if (System.currentTimeMillis() - p.getLong("dAt", 0) > 12 * 3600000L) return null;
+        try { return new double[] { Double.parseDouble(p.getString("dLat", "")), Double.parseDouble(p.getString("dLon", "")) }; }
+        catch (Exception e) { return null; }
+    }
+
+    /** Where the phone is: the newest fix it has (fresh: at most 2 minutes old), else one asked now (8 s at most). */
+    android.location.Location here() throws InterruptedException {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            && checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null;
+        android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+        android.location.Location best = null;
+        for (String pr : lm.getAllProviders()) {
+            try { android.location.Location l = lm.getLastKnownLocation(pr); if (l != null && (best == null || l.getTime() > best.getTime())) best = l; }
+            catch (SecurityException e) { }
+        }
+        if (best != null && System.currentTimeMillis() - best.getTime() < 120000) return best;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            final android.location.Location[] got = { null };
+            final java.util.concurrent.CountDownLatch d = new java.util.concurrent.CountDownLatch(1);
+            String pr = android.os.Build.VERSION.SDK_INT >= 31 && lm.getAllProviders().contains("fused") ? "fused" : android.location.LocationManager.GPS_PROVIDER;
+            try {
+                lm.getCurrentLocation(pr, null, java.util.concurrent.Executors.newSingleThreadExecutor(), new java.util.function.Consumer<android.location.Location>() {
+                    public void accept(android.location.Location l) { got[0] = l; d.countDown(); }
+                });
+                d.await(8, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (SecurityException e) { }
+            if (got[0] != null) return got[0];
+        }
+        return best;
+    }
+
+    /** stop_find {id, cat | q}: the places ahead, answered later as {"stops":{"id","items":[{n,lat,lon,m,ahead}]}} or {"stops":{"id","err"}}. */
+    org.json.JSONObject stopFind(final org.json.JSONObject c) throws Exception {
+        final Object id = c.opt("id");
+        final String cat = c.optString("cat", ""), q = c.optString("q", "");
+        if (Stops.cat(cat) == null && Stops.pattern(q) == null) return err("cautare goala");
+        final java.io.OutputStream o = carOut;
+        new Thread(new Runnable() { public void run() {
+            String e = null;
+            org.json.JSONArray items = new org.json.JSONArray();
+            try {
+                android.location.Location me = here();
+                if (me == null) e = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ? "Telefonul nu are voie la locatie (Road pe telefon)" : "Telefonul nu stie unde e";
+                else {
+                    double[] dest = lastDest();
+                    double heading = me.hasBearing() && me.hasSpeed() && me.getSpeed() > 2 ? me.getBearing()
+                        : dest != null ? Stops.bearing(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) : Double.NaN;
+                    String body = "data=" + java.net.URLEncoder.encode(Stops.query(cat, q, me.getLatitude(), me.getLongitude()), "UTF-8");
+                    org.json.JSONObject ans = null;
+                    for (String srv : Stops.SERVERS) {
+                        try { ans = new org.json.JSONObject(httpForm(srv, body)); break; } catch (Exception x) { w("! opriri: " + srv.replaceAll("https://([^/]+).*", "$1") + ": " + x.getMessage()); }
+                    }
+                    if (ans == null) e = "Cautarea locurilor nu raspunde";
+                    else {
+                        String[] cc = Stops.cat(cat);
+                        for (Stops.Place p : Stops.pick(ans, me.getLatitude(), me.getLongitude(), heading, cc != null ? cc[2] : null))
+                            items.put(new org.json.JSONObject().put("n", p.name).put("lat", p.lat).put("lon", p.lon).put("m", p.m).put("ahead", p.ahead));
+                        w("opriri: " + items.length() + " gasite");   // (never what nor where)
+                    }
+                }
+            } catch (Exception x) { e = "eroare pe telefon"; w("! opriri: " + x); }
+            try {
+                org.json.JSONObject r = new org.json.JSONObject().put("id", id);
+                if (e != null) r.put("err", e); else r.put("items", items);
+                if (o != null) carSend(o, new org.json.JSONObject().put("stops", r));
+            } catch (Exception x) { }
+        } }).start();
+        return err(null);
+    }
+
+    /** stop_go {lat, lon, name, route}: Google Maps to the stop, then on to the destination a place button started (route: the car has one). */
+    org.json.JSONObject stopGo(org.json.JSONObject c) throws Exception {
+        double la = c.optDouble("lat"), lo = c.optDouble("lon");
+        if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return err("loc gresit");
+        double[] dest = c.optBoolean("route") ? lastDest() : null;
+        if (dest != null && Stops.dist(la, lo, dest[0], dest[1]) < 300) dest = null;
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Stops.mapsUrl(la, lo, dest))).setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (getPackageManager().resolveActivity(i, 0) == null) return err("Google Maps nu e pe telefon");
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        String name = c.optString("name", "").replaceAll("[\\x00-\\x1f]", " ");
+        nm.notify(NOTE_NAV, new Notification.Builder(this, CH_ASK).setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setContentTitle("Oprire: " + (name.length() > 40 ? name.substring(0, 40) : name)).setContentText("Atinge dacă nu s-a deschis Google Maps")
+            .setContentIntent(PendingIntent.getActivity(this, NOTE_NAV, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true).setTimeoutAfter(180000).setCategory(Notification.CATEGORY_NAVIGATION).build());
+        String why = android.provider.Settings.canDrawOverlays(this) ? goMap(i, "Road: adaug oprirea…") : "fara permisiune";
+        w("oprire ceruta de masina: " + (dest != null ? "cu destinatia dupa" : "doar oprirea") + (why == null ? "" : " - " + why));
+        org.json.JSONObject r = err(why == null || why.startsWith("telefon blocat, harta") ? null : "tap");
+        return r.put("dest", dest != null);
     }
 
     /** The map opened through Go, with a small window of ours on the screen meanwhile. Null when it was opened, else why not. */
@@ -1226,6 +1322,8 @@ public class Car extends Service {
     org.json.JSONObject carCmd(org.json.JSONObject c) throws Exception {
         String what = c.optString("cmd");
         if ("nav".equals(what)) return nav(c);
+        if ("stop_find".equals(what)) return stopFind(c);
+        if ("stop_go".equals(what)) return stopGo(c);
         if ("light".equals(what)) {
             if (!Light.set(this)) return err("lumina nu e setata");
             Light.turn(this, c.optBoolean("on"), null);   // (the answer comes with the state)
@@ -1334,6 +1432,24 @@ public class Car extends Service {
         return null;
     }
 
+    /** 1.7.0: a form POST (Overpass); the answer's text. */
+    static String httpForm(String url, String body) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        try {
+            c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setConnectTimeout(10000); c.setReadTimeout(20000);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            c.setRequestProperty("User-Agent", "RoadPhone/1.7");
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+            int code = c.getResponseCode();
+            if (code != 200) throw new Exception("HTTP " + code);
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) { b.write(buf, 0, n); if (b.size() > 4000000) throw new Exception("raspuns prea mare"); }
+            return b.toString("UTF-8");
+        } finally { c.disconnect(); }
+    }
     static String http(String method, String url, String body) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         c.setRequestMethod(method);

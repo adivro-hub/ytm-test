@@ -1,5 +1,11 @@
 # Road (phone) - formerly YTM test
 
+**1.7.0** (Road 0.4.0, a stop on the way): the car asks for places near the phone (fuel, food, coffee, pharmacy,
+parking, or a typed name) and the phone looks them up in OpenStreetMap (Overpass), the ones ahead first, at most 6,
+with the distance. The one picked opens in Google Maps as a stop on the way to the destination the car's button set
+last (12 h), or alone if there is none. Asks for the location (and "always", so it works with the phone in the pocket).
+Only counts go to the log, never the places. Waze takes no stops. Not tried in the car yet.
+
 **1.6.2** (Road's place buttons): the phone locked no longer stops the route. `Go` shows over the lock screen and
 starts Google Maps (or Waze) there; the route goes on to the car (Android Auto) without unlocking the phone. The
 notification stays, in case the map still waits for the unlock. Not tried in the car yet.

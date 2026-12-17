@@ -195,8 +195,8 @@ public class Main extends Activity {
             String w = missing();
             miss.setVisibility(w == null ? View.GONE : View.VISIBLE);
             if (w != null) {
-                set(m1, "music".equals(w) ? "Muzica nu ajunge în mașină" : "over".equals(w) ? "Traseul nu pornește singur din mașină" : "note".equals(w) ? "Nu vezi când mașina cere ceva" : "Claude nu te aude");
-                set(m2, "music".equals(w) ? "Road are nevoie de acces la notificări, ca să vadă ce cântă YouTube Music." : "over".equals(w) ? "Permite pentru Road „Afișare peste alte aplicații”, ca butoanele din mașină să deschidă harta." : "note".equals(w) ? "Road are nevoie să poată trimite notificări." : "Dictarea are nevoie de microfon.");
+                set(m1, "music".equals(w) ? "Muzica nu ajunge în mașină" : "over".equals(w) ? "Traseul nu pornește singur din mașină" : "loc".equals(w) || "locbg".equals(w) ? "Oprirea pe traseu nu găsește locuri" : "note".equals(w) ? "Nu vezi când mașina cere ceva" : "Claude nu te aude");
+                set(m2, "music".equals(w) ? "Road are nevoie de acces la notificări, ca să vadă ce cântă YouTube Music." : "over".equals(w) ? "Permite pentru Road „Afișare peste alte aplicații”, ca butoanele din mașină să deschidă harta." : "loc".equals(w) ? "Road are nevoie de locație, ca să caute benzinării și alte opriri în fața mașinii." : "locbg".equals(w) ? "La Locație alege „Permite tot timpul”: mașina cere oprirea cu telefonul în buzunar." : "note".equals(w) ? "Road are nevoie să poată trimite notificări." : "Dictarea are nevoie de microfon.");
             }
             List<String> pl = new ArrayList<>();
             if (has("plNoi")) pl.add("Noi");
@@ -215,6 +215,9 @@ public class Main extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && !may("android.permission.POST_NOTIFICATIONS")) return "note";
         if (dictOn() && !may(Manifest.permission.RECORD_AUDIO)) return "mic";
         if (!android.provider.Settings.canDrawOverlays(this)) return "over";
+        // 1.7.0: a stop on the way looks around the phone's position, asked by the car with the phone in a pocket
+        if (!may(Manifest.permission.ACCESS_FINE_LOCATION)) return "loc";
+        if (Build.VERSION.SDK_INT >= 29 && !may("android.permission.ACCESS_BACKGROUND_LOCATION")) return "locbg";
         return null;
     }
 
@@ -224,6 +227,8 @@ public class Main extends Activity {
         else if ("over".equals(w)) startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName())));
         else if ("note".equals(w)) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 2);
         else if ("mic".equals(w)) requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+        else if ("loc".equals(w)) requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, 3);
+        else if ("locbg".equals(w)) requestPermissions(new String[] { "android.permission.ACCESS_BACKGROUND_LOCATION" }, 4);   // (Android opens the Location page: "Allow all the time")
     }
 
     void hotspot() {
