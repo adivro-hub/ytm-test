@@ -1,5 +1,11 @@
 # Road (phone) - formerly YTM test
 
+**1.8.0**: a stop on the way (Road 0.4.3) is looked for along the route to the destination the car started: the route
+from Google's Routes API (the same key: turn on "Routes API" for it), then the kind or the name along it (Places' Text
+Search along a route), each place with its detour (the drive here -> it -> the destination, less the route's own) and the
+drive to it; the ones on the way first. Without a destination, or without the Routes API, the places near the phone, as
+before, with a note on the car.
+
 **1.7.4**: the place buttons' route stopped at Google Maps' preview (its Start on the phone): now the Maps link sets the
 destination, then 1.5 s later `google.navigation:` on the same place starts the navigation; the notification's tap
 starts it too. Waze as before. Not tried in the car yet.

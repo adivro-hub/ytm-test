@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.7.4";
+    static final String V = "1.8.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1250,7 +1250,7 @@ public class Car extends Service {
         final String key = prefs(this).getString("placesKey", "");
         final java.io.OutputStream o = carOut;
         new Thread(new Runnable() { public void run() {
-            String e = null;
+            String e = null, note = null;
             org.json.JSONArray items = new org.json.JSONArray();
             try {
                 android.location.Location me = key.isEmpty() ? null : here();
@@ -1260,9 +1260,34 @@ public class Car extends Service {
                     double[] dest = lastDest();
                     double heading = me.hasBearing() && me.hasSpeed() && me.getSpeed() > 2 ? me.getBearing()
                         : dest != null ? Stops.bearing(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) : Double.NaN;
+                    // 1.8.0: a stop with the destination known: along the route, with each place's detour (Road 0.4.3)
+                    boolean along = false;
+                    if (!isDest) {
+                        if (dest == null || Stops.dist(me.getLatitude(), me.getLongitude(), dest[0], dest[1]) < 1000) note = "Detour unknown: the phone has no destination";
+                        else {
+                            Object[] rt = null;
+                            try { rt = Stops.route(new org.json.JSONObject(httpPlaces(Stops.ROUTES, Stops.routeBody(me.getLatitude(), me.getLongitude(), dest[0], dest[1]), key, Stops.ROUTE_FIELDS))); }
+                            catch (Exception x) { w("! opriri, traseul: " + why(x)); }
+                            String body = rt == null ? null : Stops.alongBody(cat, q, me.getLatitude(), me.getLongitude(), (String) rt[1]);
+                            if (rt == null) note = "Detour unknown: turn on the Routes API for the key";
+                            else if (body != null) {
+                                try {
+                                    String[] cc = Stops.cat(cat);
+                                    for (Stops.Place p : Stops.pickAlong(new org.json.JSONObject(httpPlaces(Stops.TEXT, body, key, Stops.ALONG_FIELDS)), me.getLatitude(), me.getLongitude(), (Integer) rt[0], cc != null ? cc[2] : null)) {
+                                        org.json.JSONObject it = new org.json.JSONObject().put("n", p.name).put("a", p.addr).put("lat", p.lat).put("lon", p.lon).put("m", p.m).put("ahead", true);
+                                        if (p.det >= 0) it.put("det", p.det).put("tt", p.tt);
+                                        items.put(it);
+                                    }
+                                    along = items.length() > 0;
+                                    w("opriri pe traseu: " + items.length() + " gasite");   // (never what nor where)
+                                } catch (Exception x) { w("! opriri pe traseu: " + why(x)); }
+                                if (!along) note = "Nothing on the route: the places near the phone";
+                            }
+                        }
+                    }
                     String[] rq = Stops.request(cat, q, me.getLatitude(), me.getLongitude(), isDest);
                     org.json.JSONObject ans = null;
-                    try { ans = new org.json.JSONObject(httpPlaces(rq[0], rq[1], key)); }
+                    if (!along) try { ans = new org.json.JSONObject(httpPlaces(rq[0], rq[1], key)); }
                     catch (Exception x) {
                         String m = String.valueOf(x.getMessage());
                         w("! opriri: " + m);
@@ -1279,7 +1304,7 @@ public class Car extends Service {
             } catch (Exception x) { e = "eroare pe telefon"; w("! opriri: " + x); }
             try {
                 org.json.JSONObject r = new org.json.JSONObject().put("id", id);
-                if (e != null) r.put("err", e); else r.put("items", items);
+                if (e != null) r.put("err", e); else { r.put("items", items); if (note != null) r.put("note", note); }
                 if (o != null) carSend(o, new org.json.JSONObject().put("stops", r));
             } catch (Exception x) { }
         } }).start();
@@ -1462,14 +1487,17 @@ public class Car extends Service {
     }
 
     /** 1.7.0: a Google Places (new) search: POST JSON with the key in a header (never in the log); the answer's text. */
-    static String httpPlaces(String url, String body, String key) throws Exception {
+    /** 1.8.0: an error for the log: the HTTP code, else its kind (a parser's message could quote places) */
+    static String why(Exception x) { String m = String.valueOf(x.getMessage()); return m.startsWith("HTTP ") ? m : x.getClass().getSimpleName(); }
+    static String httpPlaces(String url, String body, String key) throws Exception { return httpPlaces(url, body, key, Stops.FIELDS); }
+    static String httpPlaces(String url, String body, String key, String fields) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         try {
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setConnectTimeout(10000); c.setReadTimeout(15000);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("X-Goog-Api-Key", key);
-            c.setRequestProperty("X-Goog-FieldMask", Stops.FIELDS);
+            c.setRequestProperty("X-Goog-FieldMask", fields);
             c.getOutputStream().write(body.getBytes("UTF-8"));
             int code = c.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code);

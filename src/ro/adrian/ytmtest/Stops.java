@@ -72,7 +72,7 @@ public class Stops {
     static double turn(double a, double b) { double d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; }
 
     /** One place: its name, where, how far (m), whether it is ahead. */
-    static class Place { String name, addr = ""; double lat, lon; int m; boolean ahead; }
+    static class Place { String name, addr = ""; double lat, lon; int m; boolean ahead; int det = -1, tt = -1; }   // (1.8.0: det, tt along the route, s)
 
     /**
      * Google Places' answer -> at most MAX places: the ones ahead first (heading: the way the car goes in degrees, else NaN),
@@ -108,6 +108,98 @@ public class Stops {
         if (!keep) Collections.sort(all, new Comparator<Place>() { public int compare(Place a, Place b) {
             if (a.ahead != b.ahead) return a.ahead ? -1 : 1;
             return Integer.compare(a.m, b.m);
+        } });
+        return all.size() > MAX ? new ArrayList<>(all.subList(0, MAX)) : all;
+    }
+
+    // 1.8.0: along the route (Road 0.4.3): the car's route from here to the destination (Routes API, the same key), then
+    // the kind or the name looked for along it (Text Search's searchAlongRouteParameters), each with Google's own two
+    // drives: here -> the place and the place -> the destination. Their sum less the route's own: the detour.
+    static final String ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
+    static final String ROUTE_FIELDS = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline";
+    static final String ALONG_FIELDS = FIELDS + ",routingSummaries";
+    /** the text looked for, by kind, and the one type kept (null: the text alone) */
+    static final String[][] ALONG = {
+        { "fuel", "benzinarie", "gas_station" }, { "food", "restaurant", null }, { "cafe", "cafenea", null },
+        { "pharmacy", "farmacie", "pharmacy" }, { "parking", "parcare", "parking" },
+    };
+
+    static org.json.JSONObject latLng(double lat, double lon) throws org.json.JSONException {
+        return new org.json.JSONObject().put("latitude", lat).put("longitude", lon);
+    }
+    /** computeRoutes' body: driving, with the traffic, from here to the destination. */
+    static String routeBody(double lat, double lon, double dLat, double dLon) throws org.json.JSONException {
+        return new org.json.JSONObject()
+            .put("origin", new org.json.JSONObject().put("location", new org.json.JSONObject().put("latLng", latLng(lat, lon))))
+            .put("destination", new org.json.JSONObject().put("location", new org.json.JSONObject().put("latLng", latLng(dLat, dLon))))
+            .put("travelMode", "DRIVE").put("routingPreference", "TRAFFIC_AWARE").put("languageCode", "ro").toString();
+    }
+    /** "165s" -> 165; -1 if not a duration. */
+    static int secs(String d) {
+        if (d == null || !d.matches("[0-9]+(\\.[0-9]+)?s")) return -1;
+        return (int) Math.round(Double.parseDouble(d.substring(0, d.length() - 1)));
+    }
+    /** The route: { seconds, encoded polyline }; null if none. */
+    static Object[] route(org.json.JSONObject ans) {
+        org.json.JSONArray rs = ans == null ? null : ans.optJSONArray("routes");
+        org.json.JSONObject r = rs == null ? null : rs.optJSONObject(0);
+        if (r == null) return null;
+        int t = secs(r.optString("duration", null));
+        org.json.JSONObject pl = r.optJSONObject("polyline");
+        String enc = pl == null ? "" : pl.optString("encodedPolyline", "");
+        if (t < 0 || enc.isEmpty()) return null;
+        return new Object[] { t, enc };
+    }
+    /** Text Search along the route: a kind's text (and its type) or the name typed; null if nothing. */
+    static String alongBody(String catKey, String q, double lat, double lon, String poly) throws org.json.JSONException {
+        String[] a = null;
+        for (String[] x : ALONG) if (x[0].equals(catKey)) a = x;
+        String t = a != null ? a[1] : text(q);
+        if (t == null) return null;
+        org.json.JSONObject b = new org.json.JSONObject().put("textQuery", t).put("pageSize", 20).put("languageCode", "ro").put("regionCode", "RO")
+            .put("searchAlongRouteParameters", new org.json.JSONObject().put("polyline", new org.json.JSONObject().put("encodedPolyline", poly)))
+            .put("routingParameters", new org.json.JSONObject().put("origin", latLng(lat, lon)).put("travelMode", "DRIVE"));
+        if (a != null && a[2] != null) b.put("includedType", a[2]).put("strictTypeFiltering", true);
+        return b.toString();
+    }
+    /**
+     * Along the route's answer -> at most MAX places, each with det (the detour, s) and tt (here -> it, s): the ones on
+     * the way first (the detour in whole minutes), then the nearest by the drive. routeSec: the route's own drive.
+     */
+    static List<Place> pickAlong(org.json.JSONObject ans, double lat, double lon, int routeSec, String label) {
+        List<Place> all = new ArrayList<>();
+        org.json.JSONArray els = ans == null ? null : ans.optJSONArray("places"), rs = ans == null ? null : ans.optJSONArray("routingSummaries");
+        if (els == null) return all;
+        for (int i = 0; i < els.length(); i++) {
+            org.json.JSONObject e = els.optJSONObject(i);
+            if (e == null || e.optString("businessStatus", "OPERATIONAL").startsWith("CLOSED")) continue;
+            org.json.JSONObject c = e.optJSONObject("location"), dn = e.optJSONObject("displayName");
+            double la = c != null ? c.optDouble("latitude") : Double.NaN, lo = c != null ? c.optDouble("longitude") : Double.NaN;
+            if (Double.isNaN(la) || Double.isNaN(lo)) continue;
+            String n = dn == null ? "" : dn.optString("text", "").trim();
+            if (n.isEmpty()) n = label == null ? "Loc" : label;
+            Place p = new Place();
+            p.name = n.length() > 60 ? n.substring(0, 60) : n;
+            p.lat = la; p.lon = lo; p.ahead = true;
+            String ad = e.optString("shortFormattedAddress", "").trim();
+            p.addr = ad.length() > 80 ? ad.substring(0, 80) : ad;
+            p.m = (int) Math.round(dist(lat, lon, la, lo));
+            org.json.JSONObject sm = rs == null ? null : rs.optJSONObject(i);
+            org.json.JSONArray legs = sm == null ? null : sm.optJSONArray("legs");
+            if (legs != null && legs.length() >= 2) {
+                int l0 = secs(legs.optJSONObject(0) == null ? null : legs.optJSONObject(0).optString("duration", null));
+                int l1 = secs(legs.optJSONObject(1) == null ? null : legs.optJSONObject(1).optString("duration", null));
+                if (l0 >= 0 && l1 >= 0) { p.tt = l0; p.det = Math.max(0, l0 + l1 - routeSec); }
+                if (l0 >= 0 && legs.optJSONObject(0).has("distanceMeters")) p.m = legs.optJSONObject(0).optInt("distanceMeters", p.m);
+            }
+            boolean twin = false;
+            for (Place o : all) if (o.name.equalsIgnoreCase(p.name) && dist(o.lat, o.lon, la, lo) < 150) { twin = true; break; }
+            if (!twin) all.add(p);
+        }
+        Collections.sort(all, new Comparator<Place>() { public int compare(Place a, Place b) {
+            int da = a.det < 0 ? Integer.MAX_VALUE : a.det / 60, db = b.det < 0 ? Integer.MAX_VALUE : b.det / 60;
+            if (da != db) return Integer.compare(da, db);
+            return Integer.compare(a.tt < 0 ? Integer.MAX_VALUE : a.tt, b.tt < 0 ? Integer.MAX_VALUE : b.tt);
         } });
         return all.size() > MAX ? new ArrayList<>(all.subList(0, MAX)) : all;
     }
