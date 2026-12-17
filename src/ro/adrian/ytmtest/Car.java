@@ -294,6 +294,7 @@ public class Car extends Service {
                         if (r.optBoolean("later")) continue;   // (1.4: its answer comes when it is known)
                         org.json.JSONObject done = new org.json.JSONObject();
                         done.put("id", c.opt("id")); done.put("ok", r.optBoolean("ok")); if (r.has("err")) done.put("err", r.optString("err"));
+                        if (r.has("dest")) done.put("dest", r.optBoolean("dest"));   // (1.7.0: stop_go, the stop with the destination after it)
                         carSend(o, new org.json.JSONObject().put("done", done));
                     }
                 } catch (Exception e) { if (carOn && carSock == fs) w("citire: " + e.getMessage()); }
