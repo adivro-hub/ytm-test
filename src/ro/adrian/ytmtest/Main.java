@@ -507,6 +507,21 @@ public class Main extends Activity {
                 });
                 if (pk) Ui.button(b, "Scoate cheia", 0, Ui.RED, () -> { prefs().edit().remove("placesKey").apply(); d.dismiss(); open("more"); });
             }));
+        // 1.11.0: Top 40 read again from the three stations' pages now (it is read again by itself after 6 hours)
+        long ta = prefs().getLong("topAt", 0);
+        String ti = prefs().getString("topInfo", "");
+        Ui.row(l, "music", Ui.BLUE, "Reîmprospătează Top 40", ta == 0 ? "Citește din nou Kiss, ProFM și ZU"
+            : "Actualizat " + new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(ta)) + (ti.isEmpty() ? "" : " · " + ti), null, () -> {
+            final Car c = Car.self;
+            if (c == null) { Ui.toast(this, "Pornește întâi legătura cu mașina"); return; }
+            Ui.toast(this, "Citesc topurile…");
+            new Thread(() -> {
+                String r;
+                try { r = c.topNow(); } catch (Exception x) { r = "Top 40: " + x.getMessage(); }
+                final String rr = r;
+                runOnUiThread(() -> { Ui.toast(this, rr); if ("more".equals(page)) open("more"); });
+            }).start();
+        });
         Ui.row(l, "log", 0xff3a4350, "Jurnal", "Pentru când ceva nu merge", null, () -> open("log"));
     }
 

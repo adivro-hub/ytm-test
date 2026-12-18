@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.10.0";
+    static final String V = "1.11.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1030,6 +1030,17 @@ public class Car extends Service {
         return p;
     }
 
+    /** 1.11.0: Top 40 read again now (the phone's button): what was read, or why not. */
+    String topNow() throws Exception {
+        synchronized (pls) {
+            Pl p = pls.get("top");
+            if (p != null && p.busy) return "Topul se citește deja";
+            pls.remove("top");
+        }
+        Pl p = plLoad("top");
+        return p.err != null ? "Top 40: " + p.err : "Top 40: " + prefs().getString("topInfo", "citit");
+    }
+
     /** The stations' chart as video ids. A song without a video is looked for once, then kept (the charts change weekly). */
     List<String> chartIds() throws Exception {
         List<List<String[]>> charts = new ArrayList<>();
@@ -1039,7 +1050,7 @@ public class Car extends Service {
             List<String[]> l = new ArrayList<>();
             try { l = "Kiss".equals(who) ? Charts.kiss(http("GET", Charts.KISS, null)) : "ProFM".equals(who) ? Charts.profm(http("GET", Charts.PROFM, null)) : zuSongs(); }
             catch (Exception e) { w("! topul " + who + ": " + e); }
-            read += (read.isEmpty() ? "" : ", ") + who + " " + l.size();
+            read += (read.isEmpty() ? "" : ", ") + who + " " + l.size() + (l.isEmpty() ? " (pagina nu s-a citit)" : "");
             if (!l.isEmpty()) { charts.add(l); weights.add("Kiss".equals(who) ? Charts.W_KISS : "ProFM".equals(who) ? Charts.W_PROFM : Charts.W_ZU); }
         }
         final List<Charts.Song> top = Charts.merge(charts, weights, 40);
@@ -1062,7 +1073,9 @@ public class Car extends Service {
             o.add(id);
             if (top.get(i).id == null) now.put(top.get(i).artist + "|" + top.get(i).title, id);
         }
-        prefs().edit().putString("topIds", now.toString()).apply();
+        // 1.11.0: what was read, for the phone's "Reîmprospătează Top 40" row (a station read as 0: its page changed)
+        prefs().edit().putString("topIds", now.toString()).putString("topInfo", read + " · " + o.size() + " din " + top.size() + " găsite")
+            .putLong("topAt", System.currentTimeMillis()).apply();
         w("Top 40: " + read + "; " + o.size() + " din " + top.size() + " gasite");
         if (o.isEmpty()) throw new Exception("piesele din top nu au fost gasite");
         return new ArrayList<>(o);

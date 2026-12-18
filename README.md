@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.11.0**: "Reîmprospătează Top 40" (Altele): Top 40 read again now from Kiss FM, ProFM and Radio ZU (it is read again
+by itself after 6 hours). The row says when it was read, how many songs each station gave (0: its page could not be
+read, the chart made from the others) and how many were found on YouTube.
+
 **1.10.0**: the weather where the phone is, for Road 0.4.5: Open-Meteo (free, no key), at most every 15 minutes while
 the car is linked, the place rounded to about 1 km and never logged. Sent to the car: °C, the sky, the rain or snow due,
 and the next 4 hours (°C, the sky, the chance of rain).
