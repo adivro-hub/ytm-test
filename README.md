@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.12.0**: the car learns which songs are already in Noi and Leila (the phone reads both lists every 15 minutes while
+the car is connected, and each time one is opened): every song sent to the car (the queue, the open list, the search,
+the one playing) says the lists it is in. Road 0.4.9 shows "Noi", "Leila" or "Noi + Leila" in place of its +.
+
 **1.11.0**: "Reîmprospătează Top 40" (Altele): Top 40 read again now from Kiss FM, ProFM and Radio ZU (it is read again
 by itself after 6 hours). The row says when it was read, how many songs each station gave (0: its page could not be
 read, the chart made from the others) and how many were found on YouTube.

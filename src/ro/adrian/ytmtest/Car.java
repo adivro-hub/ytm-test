@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.11.0";
+    static final String V = "1.12.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -944,7 +944,56 @@ public class Car extends Service {
     volatile String resQ = "", resErr = null;
     volatile boolean resBusy = false;
 
-    void dropPlaylists() { synchronized (pls) { pls.clear(); } }
+    void dropPlaylists() { synchronized (pls) { pls.clear(); } synchronized (have) { have.clear(); } haveAt = 0; }
+
+    // 1.12.0: the video ids in Noi and Leila (read again every 15 min while the car asks), so the car shows a song
+    // already in one in place of its +
+    final java.util.HashMap<String, java.util.HashSet<String>> have = new java.util.HashMap<>();
+    volatile long haveAt = 0;
+    volatile boolean haveBusy = false;
+    static final long HAVE_MS = 15 * 60000L;
+    void haveCheck() {
+        if (haveBusy || System.currentTimeMillis() - haveAt < HAVE_MS) return;
+        haveBusy = true; haveAt = System.currentTimeMillis();
+        new Thread(new Runnable() { public void run() {
+            try {
+                for (String k : new String[] { "noi", "leila" }) {
+                    String id = listIdOf(plLink(k));
+                    if (id == null) { synchronized (have) { have.remove(k); } continue; }
+                    java.util.HashSet<String> got = new java.util.HashSet<>();
+                    try {
+                        org.json.JSONObject b = ctx(); b.put("playlistId", id);
+                        collectIds(new org.json.JSONObject(http("POST", INNER + "next?prettyPrint=false", b.toString())), got);
+                        synchronized (have) { have.put(k, got); }
+                        w("in " + plName(k) + ": " + got.size() + " melodii");
+                    } catch (Exception e) { w("! in " + plName(k) + ": " + e); }
+                }
+            } finally { haveBusy = false; }
+        } }).start();
+    }
+    /** 1 the song is in Noi, 2 in Leila, 3 in both, 0 in neither (or not known). */
+    int inOf(String id) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) return 0;
+        int m = 0;
+        synchronized (have) {
+            java.util.HashSet<String> n = have.get("noi"), l = have.get("leila");
+            if (n != null && n.contains(id)) m |= 1;
+            if (l != null && l.contains(id)) m |= 2;
+        }
+        return m;
+    }
+    void collectIds(Object o, java.util.Set<String> out) throws org.json.JSONException {
+        if (o instanceof org.json.JSONObject) {
+            org.json.JSONObject j = (org.json.JSONObject) o;
+            org.json.JSONObject r = j.optJSONObject("playlistPanelVideoRenderer");
+            if (r != null) { String id = r.optString("videoId"); if (!id.isEmpty()) out.add(id); return; }
+            java.util.Iterator<String> k = j.keys();
+            while (k.hasNext()) { String n = k.next(); if (!"counterpart".equals(n)) collectIds(j.get(n), out); }
+        } else if (o instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) o;
+            for (int i = 0; i < a.length(); i++) collectIds(a.get(i), out);
+        }
+    }
     // 1.6: YouTube Music's own lists of new music (read without an account; in place of 1.5's tops), and Radio: what is
     // like the song that plays
     static final String[][] OURS = {
@@ -1024,6 +1073,7 @@ public class Car extends Service {
             List<String[]> got = new ArrayList<>();
             collectPanel(new org.json.JSONObject(http("POST", INNER + (list == null ? "music/get_queue" : "next") + "?prettyPrint=false", b.toString())), got);
             synchronized (pls) { p.items.addAll(got); p.err = got.isEmpty() ? "playlist gol sau privat" : null; }
+            if (("noi".equals(k) || "leila".equals(k)) && !got.isEmpty()) { java.util.HashSet<String> h = new java.util.HashSet<>(); for (String[] x : got) h.add(x[0]); synchronized (have) { have.put(k, h); } }   // (1.12.0)
             w("playlist " + p.name + ": " + got.size() + " melodii");
         } catch (Exception e) { p.err = e.getMessage(); w("! playlist " + p.name + ": " + e); }
         finally { p.busy = false; }
@@ -1485,9 +1535,19 @@ public class Car extends Service {
         return playerCmd(what, c.optInt("n", -1));
     }
 
+    /** 1.12.0: the queue's songs (their key is the video id when there is one) get the lists they are in. */
+    void markIn(org.json.JSONArray q) throws org.json.JSONException {
+        if (q == null) return;
+        for (int i = 0; i < q.length(); i++) { org.json.JSONArray x = q.optJSONArray(i); if (x != null) x.put(inOf(x.optString(2))); }
+    }
+
     /** The state for the car: the player, the playlists, the open one, the search and the family's messages. */
     org.json.JSONObject carState() throws Exception {
         org.json.JSONObject st = playerState();
+        haveCheck();   // (1.12.0)
+        markIn(st.optJSONArray("q"));
+        org.json.JSONObject nw = st.optJSONObject("now");
+        if (nw != null && inOf(nw.optString("id", null)) != 0) nw.put("in", inOf(nw.optString("id", null)));
         org.json.JSONArray lists = new org.json.JSONArray();
         for (String k : LISTS) if ("radio".equals(k) || listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", "noi".equals(k) || "leila".equals(k) ? listIdOf(plLink(k)) : null));   // (only the user's own lists have an id: songs are added to them)   // (id: 1.0.3)
         st.put("lists", lists);
@@ -1498,7 +1558,7 @@ public class Car extends Service {
             org.json.JSONObject pv = new org.json.JSONObject().put("k", ok).put("name", plName(ok));
             if (p != null) {
                 org.json.JSONArray it = new org.json.JSONArray();
-                synchronized (pls) { for (String[] x : p.items) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0]))); }
+                synchronized (pls) { for (String[] x : p.items) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0])).put(inOf(x[0]))); }
                 pv.put("items", it).put("busy", p.busy);
                 if (p.err != null) pv.put("err", p.err);
             } else pv.put("busy", true);
@@ -1506,7 +1566,7 @@ public class Car extends Service {
         }
         if (!resQ.isEmpty()) {
             org.json.JSONArray it = new org.json.JSONArray();
-            synchronized (res) { for (String[] x : res) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0]))); }
+            synchronized (res) { for (String[] x : res) it.put(new org.json.JSONArray().put(x[1]).put(x[2]).put(artKey(x[0])).put(inOf(x[0]))); }
             org.json.JSONObject rv = new org.json.JSONObject().put("q", resQ).put("items", it).put("busy", resBusy);
             if (resErr != null) rv.put("err", resErr);
             st.put("res", rv);
