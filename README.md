@@ -1,5 +1,10 @@
 # Road (phone) - formerly YTM test
 
+**1.15.0**: the car's Rhythm through the microphone where Android gives the app only silence for what the phone plays
+(Samsung, Android 17): the car's speakers heard in the cabin, only the bass's energy computed and thrown away, nothing
+recorded or sent but the beats. Android shows the microphone dot while it is on; it needs Road opened on the phone
+since the phone started (as the dictation).
+
 **1.14.1**: the beats found on any phone's level (relative only, the capture normalized, not by the volume); every 3 s
 what it hears (frames, silent ones, the bass's top) to the car's Rhythm tab. A song tapped in a list is watched 8 s:
 when YouTube Music starts it and then goes to another (the list's first), it is started alone.
