@@ -829,6 +829,32 @@ public class Car extends Service {
         return false;
     }
 
+    volatile long cmdAt = 0;   // (1.14.1: the car's last command)
+    /** 1.14.1: a song started from a list, watched 8 s: YouTube Music may start it and then go to another (the list's
+     *  first: a song it cannot play from the list); then it is started alone. Nothing done once the car asks anything. */
+    void stays(final int seq, final String vid, final String title, final String u) {
+        final long t0 = System.currentTimeMillis();
+        new Thread(new Runnable() { public void run() {
+            try {
+                int miss = 0;
+                while (System.currentTimeMillis() - t0 < 8000) {
+                    Thread.sleep(250);
+                    if (seq != playSeq.get() || cmdAt > t0) return;
+                    MediaController y = ytm();
+                    if (y == null || y.getMetadata() == null) continue;
+                    miss = isNow(vid, title) ? 0 : miss + 1;
+                    if (miss >= 3) break;
+                }
+                if (miss < 3) return;
+                long s = (System.currentTimeMillis() - t0) / 1000;
+                w("! dupa " + s + " s YouTube Music a trecut la alta melodie: o pornesc singura, fara lista");
+                int s2 = playSeq.get();
+                if (playUri(u) != null) return;
+                w(playsNow(s2, vid, title, 7000) ? "melodia canta singura" : "! nici singura nu porneste: poate nu e disponibila in YouTube Music");
+            } catch (Exception e) { }
+        } }).start();
+    }
+
     /** One song by its video id, in its playlist when there is one; null, else why it does not play. */
     String startSong(int seq, String vid, String list, String title) throws Exception { return startSong(seq, vid, list, title, null); }
     /** after: the list's songs from this one on (a playlist of the user's): when YouTube Music does not find the song in
@@ -840,14 +866,14 @@ public class Car extends Service {
         String before = y0 == null ? "" : nowTitle(y0);
         String e = playUri(u + (list == null ? "" : "&list=" + list));
         if (e != null) return e;
-        if (playsNow(seq, vid, title, 7000)) return null;
+        if (playsNow(seq, vid, title, 7000)) { if (list != null) stays(seq, vid, title, u); return null; }
         if (seq != playSeq.get()) return null;
         if (list != null && after != null) {
             String l2 = followList(after);
             if (l2 != null && !l2.equals(list)) {
                 w("! melodia nu a pornit din playlist (lista din YouTube Music e mai veche?), o pornesc dintr-o lista noua");
                 e = playUri(u + "&list=" + l2);
-                if (e == null && playsNow(seq, vid, title, 7000)) { lastList = l2; return null; }
+                if (e == null && playsNow(seq, vid, title, 7000)) { lastList = l2; stays(seq, vid, title, u); return null; }
             }
         }
         MediaController y = ytm();
@@ -1564,6 +1590,7 @@ public class Car extends Service {
     /** A command from the car. */
     org.json.JSONObject carCmd(org.json.JSONObject c) throws Exception {
         String what = c.optString("cmd");
+        if (!"beat".equals(what)) cmdAt = System.currentTimeMillis();
         if ("nav".equals(what)) return nav(c);
         if ("stop_find".equals(what)) return stopFind(c);
         if ("stop_go".equals(what)) return stopGo(c);
