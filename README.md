@@ -1,5 +1,8 @@
 # Road (phone) - formerly YTM test
 
+**1.14.1**: the beats found on any phone's level (relative only, the capture normalized, not by the volume); every 3 s
+what it hears (frames, silent ones, the bass's top) to the car's Rhythm tab.
+
 **1.14.0**: the music's beats for the car's ambient lights (Road 0.6.1, Lights - Rhythm): while the car asks, Android's
 Visualizer on what the phone plays (the microphone permission Road already has; nothing recorded or sent but the beat
 and its strength), the bass's jumps sent as beats; off 25 s after the car stops asking, and when it goes.

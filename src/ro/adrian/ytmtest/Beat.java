@@ -14,6 +14,12 @@ import android.media.audiofx.Visualizer;
 final class Beat {
     interface Out { void beat(double e); }
 
+    // 1.14.1: what it hears, for the car's Rhythm tab (no beats: is the capture silent, or the threshold wrong?)
+    private int frames = 0, zero = 0;
+    private double top = 0;
+    /** {frames, frames all zero, the bass's top} since the last call. */
+    synchronized double[] stats() { double[] r = { frames, zero, top }; frames = 0; zero = 0; top = 0; return r; }
+
     private Visualizer vis;
     private final double[] hist = new double[24];
     private int n = 0;
@@ -32,7 +38,7 @@ final class Beat {
             v.setEnabled(false);
             int[] r = Visualizer.getCaptureSizeRange();
             v.setCaptureSize(Math.max(r[0], Math.min(r[1], 1024)));
-            v.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED);
+            v.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED);   // (1.14.1: not by the volume)
             final int rate = v.getSamplingRate();   // (mHz)
             final int size = v.getCaptureSize();
             v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
@@ -62,6 +68,8 @@ final class Beat {
         double hz = rateMilliHz / 1000.0 / size;   // one bin
         int k0 = Math.max(1, (int) Math.floor(40 / hz)), k1 = Math.max(k0, (int) Math.ceil(170 / hz));
         double e = 0;
+        boolean silent = true;
+        for (int i = 2; i < f.length && silent; i++) if (f[i] != 0) silent = false;
         for (int k = k0; k <= k1 && 2 * k + 1 < f.length; k++) { double re = f[2 * k], im = f[2 * k + 1]; e += re * re + im * im; }
         Out o;
         boolean hit = false;
@@ -72,7 +80,9 @@ final class Beat {
             for (int i = 0; i < m; i++) avg += hist[i];
             avg = m > 0 ? avg / m : 0;
             long now = System.currentTimeMillis();
-            if (m >= 8 && e > 60 && e > avg * 1.45 && now - last > 280) {
+            frames++; if (silent) zero++; if (e > top) top = e;
+            // 1.14.1: relative only (the level differs from phone to phone): over its own last second by half
+            if (m >= 8 && e > 4 && avg > 0 && e > avg * 1.5 && now - last > 280) {
                 hit = true; last = now;
                 strength = Math.max(0.2, Math.min(1, (e / Math.max(1, avg) - 1) / 2));
             }

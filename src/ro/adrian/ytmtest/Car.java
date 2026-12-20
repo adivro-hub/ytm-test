@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.14.0";
+    static final String V = "1.14.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1545,6 +1545,18 @@ public class Car extends Service {
         if (!was) {
             w("ritmul pentru lumini: pornit");
             ui.postDelayed(new Runnable() { public void run() { beat.idle(); if (beat.on()) ui.postDelayed(this, 10000); } }, 10000);
+            // 1.14.1: every 3 s what it hears (frames, silent ones, the bass's top) to the car and, now and then, the log
+            final int[] k = { 0 };
+            ui.postDelayed(new Runnable() { public void run() {
+                if (!beat.on()) return;
+                final double[] st = beat.stats();
+                if (k[0]++ % 10 == 0) w("ritm: " + (int) st[0] + " cadre in 3 s, " + (int) st[1] + " tacute, bas maxim " + Math.round(st[2]));
+                new Thread(new Runnable() { public void run() {
+                    try { java.io.OutputStream o2 = carOut; if (o2 != null) carSend(o2, new org.json.JSONObject().put("beatlv", new org.json.JSONObject().put("n", (int) st[0]).put("z", (int) st[1]).put("top", Math.round(st[2])))); }
+                    catch (Exception ex) { }
+                } }).start();
+                ui.postDelayed(this, 3000);
+            } }, 3000);
         }
         return err(null);
     }
