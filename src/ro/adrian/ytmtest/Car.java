@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.12.0";
+    static final String V = "1.13.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -304,14 +304,23 @@ public class Car extends Service {
             long lightAsked = 0;   // 1.3: the lamp's state, once a minute while the car is here
             boolean relayed = false;   // (a waiting relay: a moment after the start, the car's own service up too)
             String last = "";
-            long sent = 0;
+            long sent = 0, lastPos = -1;
+            boolean lastPlay = false;
             while (carOn && !s.isClosed() && carSock == s) {
-                String st = carState().toString();
+                // 1.13.0: the song's place moves all the time: left out of "changed" (the car moves its bar on by itself);
+                // sent with the rest, and at once when it jumps (a seek on the phone)
+                org.json.JSONObject so = carState(), nw = so.optJSONObject("now");
+                long pos = nw == null ? -1 : nw.optLong("pos", -1);
+                if (nw != null) nw.remove("pos");
+                String st = so.toString();
                 long now = System.currentTimeMillis();
                 if (Light.set(this) && now - lightAsked > 60000) { lightAsked = now; Light.read(this, null); }
-                if (!st.equals(last) || now - sent > 4000) {
-                    carSend(o, new org.json.JSONObject().put("state", new org.json.JSONObject(st)));
-                    last = st; sent = now;
+                long want = lastPos < 0 ? -1 : lastPos + (lastPlay ? now - sent : 0);
+                boolean jumped = pos >= 0 && (want < 0 || Math.abs(pos - want) > 1500);
+                if (!st.equals(last) || jumped || now - sent > 4000) {
+                    if (pos >= 0) nw.put("pos", pos);
+                    carSend(o, new org.json.JSONObject().put("state", so));
+                    last = st; sent = now; lastPos = pos; lastPlay = nw != null && nw.optInt("st") == PlaybackState.STATE_PLAYING;
                 }
                 if (!relayed && now - since > 4000) { relayed = true; relayFlush(); }
                 Thread.sleep(700);
@@ -653,6 +662,15 @@ public class Car extends Service {
         now.put("t", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_TITLE));
         now.put("a", m == null ? "" : m.getString(MediaMetadata.METADATA_KEY_ARTIST));
         now.put("st", s == null ? 0 : s.getState());
+        // 1.13.0: where the song is and how long it is (the car's progress bar; it moves it on by itself between states)
+        if (s != null) {
+            long p = s.getPosition();
+            if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0)
+                p += (long) ((android.os.SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+            if (p >= 0) now.put("pos", p);
+        }
+        long dur = m == null ? 0 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        if (dur > 0) now.put("dur", dur);
         if (m != null) {
             String mid = m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
             String nk = artKey(mid != null ? mid : now.optString("t") + "|" + now.optString("a"));
@@ -1530,6 +1548,15 @@ public class Car extends Service {
                 } catch (Exception e) { resErr = e.getMessage(); w("! cautare: " + e); }
                 resBusy = false;
             } }).start();
+            return err(null);
+        }
+        if ("seek".equals(what)) {   // 1.13.0: the car's progress bar (a finger, the knob): to ms
+            long ms = c.optLong("ms", -1);
+            MediaController y = ytm();
+            if (y == null) return err(lastErr);
+            if (ms < 0) return err("pozitia lipseste");
+            y.getTransportControls().seekTo(ms);
+            w("masina: seek");
             return err(null);
         }
         return playerCmd(what, c.optInt("n", -1));
