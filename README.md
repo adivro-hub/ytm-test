@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.13.1**: a song tapped in a playlist in the car (Noi, Leila) no longer starts the list's first song: when YouTube
+Music's copy of the list is older (a song just added), the song starts from a new list of YouTube's own made from the
+list's songs from it on; and another song of the list is never taken for the tapped one under another name.
+
 **1.13.0**: the song's place and length go to the car (Road 0.5.4's progress bar), and the car can move it (a
 finger on the bar, the iDrive knob: 10 s a detent).
 

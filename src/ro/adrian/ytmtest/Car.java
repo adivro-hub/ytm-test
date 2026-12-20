@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.13.0";
+    static final String V = "1.13.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -802,6 +802,15 @@ public class Car extends Service {
         return (vid != null && vid.equals(m.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))) || sameTitle(m.getString(MediaMetadata.METADATA_KEY_TITLE), title)
             || (vid != null && alias.containsKey(vid) && sameTitle(m.getString(MediaMetadata.METADATA_KEY_TITLE), alias.get(vid)));
     }
+    /** 1.13.1: t is the title of another song of the lists or the search read here (the list's first song, started in
+     *  place of the one tapped): not this song under another name. */
+    boolean otherSong(String vid, String t) {
+        List<String[]> all = new ArrayList<>();
+        synchronized (pls) { for (Pl p : pls.values()) all.addAll(p.items); }
+        synchronized (res) { all.addAll(res); }
+        for (String[] x : all) if (x[0] != null && !x[0].equals(vid) && sameTitle(x[1], t)) return true;
+        return false;
+    }
     /** A song YouTube Music names otherwise than the list: its name there, by video id. */
     final java.util.concurrent.ConcurrentHashMap<String, String> alias = new java.util.concurrent.ConcurrentHashMap<>();
     /** Waits until the song is the current one, then sees that it plays (a paused player stays paused otherwise). */
@@ -821,13 +830,26 @@ public class Car extends Service {
     }
 
     /** One song by its video id, in its playlist when there is one; null, else why it does not play. */
-    String startSong(int seq, String vid, String list, String title) throws Exception {
+    String startSong(int seq, String vid, String list, String title) throws Exception { return startSong(seq, vid, list, title, null); }
+    /** after: the list's songs from this one on (a playlist of the user's): when YouTube Music does not find the song in
+     *  the list (1.13.1: its copy of the list is older than the list, e.g. a song just added: it starts the list's first
+     *  song), a list of YouTube's own made from them is tried before the song alone. */
+    String startSong(int seq, String vid, String list, String title, List<String[]> after) throws Exception {
         String u = "https://music.youtube.com/watch?v=" + vid;
         MediaController y0 = ytm();
         String before = y0 == null ? "" : nowTitle(y0);
         String e = playUri(u + (list == null ? "" : "&list=" + list));
         if (e != null) return e;
         if (playsNow(seq, vid, title, 7000)) return null;
+        if (seq != playSeq.get()) return null;
+        if (list != null && after != null) {
+            String l2 = followList(after);
+            if (l2 != null && !l2.equals(list)) {
+                w("! melodia nu a pornit din playlist (lista din YouTube Music e mai veche?), o pornesc dintr-o lista noua");
+                e = playUri(u + "&list=" + l2);
+                if (e == null && playsNow(seq, vid, title, 7000)) { lastList = l2; return null; }
+            }
+        }
         MediaController y = ytm();
         String first = y == null ? "" : nowTitle(y);
         w("! melodia nu a pornit" + (list == null ? "" : " din playlist") + ", mai incerc");
@@ -836,7 +858,7 @@ public class Car extends Service {
         if (playsNow(seq, vid, title, 7000)) return null;
         y = ytm();   // asked alone it gives the same one, playing: this is the song, under another name
         PlaybackState st = y == null ? null : y.getPlaybackState();
-        if (list != null && st != null && st.getState() == PlaybackState.STATE_PLAYING && !first.isEmpty() && first.equals(nowTitle(y)) && !first.equals(before)) { alias.put(vid, first); return null; }
+        if (list != null && st != null && st.getState() == PlaybackState.STATE_PLAYING && !first.isEmpty() && first.equals(nowTitle(y)) && !first.equals(before) && !otherSong(vid, first)) { alias.put(vid, first); return null; }
         return "YouTube Music nu a pornit melodia (poate nu mai e disponibila)";
     }
 
@@ -929,7 +951,7 @@ public class Car extends Service {
                     else if (at < 0) e = GONE;
                     else {
                         String l = p.list != null ? p.list : followList(items.subList(at, items.size()));   // (1.6.1: a list YouTube has no id for: the songs after it follow)
-                        lastList = l; e = startSong(seq, items.get(at)[0], l, items.get(at)[1]);
+                        lastList = l; e = startSong(seq, items.get(at)[0], l, items.get(at)[1], p.list != null ? items.subList(at, items.size()) : null);
                     }
                 }
             } catch (Exception x) { e = "eroare pe telefon"; w("! " + what + ": " + x); }
