@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.14.0**: the music's beats for the car's ambient lights (Road 0.6.1, Lights - Rhythm): while the car asks, Android's
+Visualizer on what the phone plays (the microphone permission Road already has; nothing recorded or sent but the beat
+and its strength), the bass's jumps sent as beats; off 25 s after the car stops asking, and when it goes.
+
 **1.13.1**: a song tapped in a playlist in the car (Noi, Leila) no longer starts the list's first song: when YouTube
 Music's copy of the list is older (a song just added), the song starts from a new list of YouTube's own made from the
 list's songs from it on; and another song of the list is never taken for the tapped one under another name.
