@@ -239,6 +239,9 @@ public class Car extends Service {
     /** 1.16.0: a Jellyfin address with its scheme (http:// when none is written), or null when it is not one. */
     static String jfServer(String raw) {
         String a = raw == null ? "" : raw.trim();
+        int h = a.indexOf('#'); if (h >= 0) a = a.substring(0, h);   // the web page's link pasted whole (…/web/#/home)
+        while (a.endsWith("/")) a = a.substring(0, a.length() - 1);
+        if (a.toLowerCase(java.util.Locale.ROOT).endsWith("/web")) a = a.substring(0, a.length() - 4);
         while (a.endsWith("/")) a = a.substring(0, a.length() - 1);
         if (a.isEmpty() || a.contains(" ")) return null;
         if (!a.startsWith("http://") && !a.startsWith("https://")) a = "http://" + a;
