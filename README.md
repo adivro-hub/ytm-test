@@ -1,5 +1,9 @@
 # Road (phone) - formerly YTM test
 
+**1.16.0**: Video → Serverul Jellyfin: the address, user and password of a Jellyfin server, set on the phone at any time.
+They go to the car on every connection (`{"jellyfin":{server,user,password}}`, never in the log); Road 0.6.6 logs in
+with them when they changed.
+
 **1.15.0**: the car's Rhythm through the microphone where Android gives the app only silence for what the phone plays
 (Samsung, Android 17): the car's speakers heard in the cabin, only the bass's energy computed and thrown away, nothing
 recorded or sent but the beats. Android shows the microphone dot while it is on; it needs Road opened on the phone

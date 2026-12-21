@@ -283,6 +283,38 @@ public class Main extends Activity {
             String id = Share.videoId(Ui.clipboard(this));
             Ui.toast(this, id == null ? "Ce ai copiat nu e un link YouTube" : Share.play(id));
         });
+        final TextView j = Ui.row(list(), "video", 0xffaa5cc3, "Serverul Jellyfin", "", null, this::jellyfin);
+        help("Adresa, utilizatorul și parola ajung în mașină la fiecare conectare. Rămân doar pe telefon și în mașină.");
+        live = () -> {
+            String sv = prefs().getString("jfServer", "");
+            Car k = Car.self;
+            set(j, sv.isEmpty() ? "Nesetat: atinge ca să-l pui" : sv + (k != null && k.carSock != null ? (prefs().getBoolean("jfSent", false) ? " · trimis la mașină" : " · trimit…") : " · se trimite la conectare"));
+        };
+    }
+
+    /** 1.16.0: the Jellyfin server, user and password; the car gets them on every connection (Car.jellyfinSend). */
+    void jellyfin() {
+        sheet("Serverul Jellyfin", "De exemplu http://192.168.1.20:8096 sau adresa Tailscale a stației. Mașina se loghează singură cu ele.", (b, d) -> {
+            final EditText sv = Ui.field(b, "Adresa serverului", prefs().getString("jfServer", ""), false);
+            final EditText us = Ui.field(b, "Utilizatorul", prefs().getString("jfUser", ""), false);
+            final boolean had = !prefs().getString("jfPass", "").isEmpty();
+            final EditText pw = Ui.field(b, had ? "Parola (goală = cea de acum)" : "Parola", "", true);
+            Ui.button(b, "Salvează", Ui.BLUE, Ui.TEXT, () -> {
+                String a = Car.jfServer(sv.getText().toString()), u = us.getText().toString().trim(), w = pw.getText().toString();
+                if (a == null) { Ui.toast(this, "Adresa nu e bună (ex. http://192.168.1.20:8096)"); return; }
+                if (u.isEmpty()) { Ui.toast(this, "Lipsește utilizatorul"); return; }
+                if (w.isEmpty() && had) w = prefs().getString("jfPass", "");
+                prefs().edit().putString("jfServer", a).putString("jfUser", u).putString("jfPass", w).putBoolean("jfSent", false).apply();
+                d.dismiss();
+                Car c = Car.self;
+                Ui.toast(this, c != null && c.jellyfinSend() ? "Trimis la mașină" : "Salvat: ajunge în mașină când se conectează");
+                refresh();
+            });
+            if (!prefs().getString("jfServer", "").isEmpty()) Ui.button(b, "Șterge de pe telefon", 0, Ui.RED, () -> {
+                prefs().edit().remove("jfServer").remove("jfUser").remove("jfPass").remove("jfSent").apply();
+                d.dismiss(); refresh();
+            });
+        });
     }
 
     // ---------------- Claude ----------------

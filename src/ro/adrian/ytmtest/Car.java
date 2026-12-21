@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.15.0";
+    static final String V = "1.16.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -236,6 +236,32 @@ public class Car extends Service {
         return true;
     }
 
+    /** 1.16.0: a Jellyfin address with its scheme (http:// when none is written), or null when it is not one. */
+    static String jfServer(String raw) {
+        String a = raw == null ? "" : raw.trim();
+        while (a.endsWith("/")) a = a.substring(0, a.length() - 1);
+        if (a.isEmpty() || a.contains(" ")) return null;
+        if (!a.startsWith("http://") && !a.startsWith("https://")) a = "http://" + a;
+        android.net.Uri u = android.net.Uri.parse(a);
+        return u.getHost() == null || u.getHost().isEmpty() ? null : a;
+    }
+
+    /** 1.16.0: the Jellyfin server, user and password to the car, on every connection and when saved. The car logs in
+     *  with them only when they changed. False with nothing sent. The password is never logged. */
+    boolean jellyfinSend() {
+        final java.io.OutputStream o = carOut;
+        final String server = prefs().getString("jfServer", ""), user = prefs().getString("jfUser", ""), pass = prefs().getString("jfPass", "");
+        if (o == null || server.isEmpty() || user.isEmpty()) return false;
+        new Thread(new Runnable() { public void run() {
+            try {
+                carSend(o, new org.json.JSONObject().put("jellyfin", new org.json.JSONObject().put("server", server).put("user", user).put("password", pass)));
+                prefs().edit().putBoolean("jfSent", true).apply();
+                w("serverul Jellyfin trimis la masina");
+            } catch (Exception e) { w("! jellyfin: " + e.getMessage()); }
+        } }).start();
+        return true;
+    }
+
     /** One connection from the car: pairing, hello, the state on change (at least every 4 s), the car's commands. */
     void carSession(java.net.Socket s) throws Exception {
         String host = s.getInetAddress().getHostAddress();
@@ -322,12 +348,12 @@ public class Car extends Service {
                     carSend(o, new org.json.JSONObject().put("state", so));
                     last = st; sent = now; lastPos = pos; lastPlay = nw != null && nw.optInt("st") == PlaybackState.STATE_PLAYING;
                 }
-                if (!relayed && now - since > 4000) { relayed = true; relayFlush(); }
+                if (!relayed && now - since > 4000) { relayed = true; relayFlush(); jellyfinSend(); }
                 Thread.sleep(700);
             }
             if (carOn && carSock == s) w("legatura inchisa, astept masina din nou");
         } finally {
-            if (carSock == s) { carSock = null; carOut = null; beat.stop(); refreshNote(); }
+            if (carSock == s) { carSock = null; carOut = null; beat.stop(); prefs().edit().putBoolean("jfSent", false).apply(); refreshNote(); }
         }
     }
 
