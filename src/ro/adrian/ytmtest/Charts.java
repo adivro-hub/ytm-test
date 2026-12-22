@@ -31,6 +31,27 @@ class Charts {
     static List<String[]> kiss(String html) {
         return songs(html, "top-item-count\">\\s*\\d+\\s*</h4>.*?<h2[^>]*>(.*?)</h2>\\s*<h3[^>]*>(.*?)</h3>", 2, 1);
     }
+    /** 1.19.0: Shazam's Top 50 for Bucharest (its CSV: a date line, "Rank,Artist,Title", then quoted rows) */
+    static final String SHAZAM_BUC = "https://www.shazam.com/services/charts/csv/city/romania/bucharest";
+    static List<String[]> shazam(String csv) {
+        List<String[]> o = new ArrayList<>();
+        for (String line : csv.split("\\r?\\n")) {
+            List<String> f = new ArrayList<>();
+            StringBuilder b = new StringBuilder();
+            boolean q = false;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                if (c == '"') { if (q && i + 1 < line.length() && line.charAt(i + 1) == '"') { b.append('"'); i++; } else q = !q; }
+                else if (c == ',' && !q) { f.add(b.toString()); b.setLength(0); }
+                else b.append(c);
+            }
+            f.add(b.toString());
+            if (f.size() >= 3 && f.get(0).trim().matches("\\d+") && !f.get(1).trim().isEmpty() && !f.get(2).trim().isEmpty())
+                o.add(new String[] { f.get(1).trim(), f.get(2).trim() });
+            if (o.size() >= 50) break;
+        }
+        return o;
+    }
     private static List<String[]> songs(String html, String re, int artist, int title) {
         List<String[]> o = new ArrayList<>();
         Matcher m = Pattern.compile(re, Pattern.DOTALL).matcher(html);
