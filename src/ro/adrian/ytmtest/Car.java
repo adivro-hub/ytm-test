@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.17.0";
+    static final String V = "1.18.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1095,6 +1095,7 @@ public class Car extends Service {
         { "top", "Top 40", "chart-kiss-profm-zu" },                                // three radio stations' charts in one (Charts.java)
         { "kiss", "Kiss FM", "chart-kiss" },                                       // 1.17.0: each station's own chart (Road's tabs)
         { "zu", "Radio ZU", "chart-zu" },
+        { "yt100", "Top 100", "PL4fGSI1pDJn6L8lQpfbnXpXUR71uksmP2" },              // 1.18.0: YouTube's Top 100 music videos, Romania (weekly)
         { "noutati", "Noutati", "RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA" },   // RELEASED
         { "hituri", "Hituri", "RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs" },     // The Hit List
         { "dance", "Dance", "RDCLAK5uy_kLWIr9gv1XLlPbaDS965-Db4TrBoUTxQ8" },       // Chroma: Today's Dance Hits
@@ -1102,7 +1103,7 @@ public class Car extends Service {
     };
     static boolean isChart(String k) { return "top".equals(k) || "kiss".equals(k) || "zu".equals(k); }
     static final long OURS_MS = 6 * 3600000L;   // read again after
-    static final String[] LISTS = { "noi", "leila", "top", "kiss", "zu", "noutati", "hituri", "dance", "rock", "radio" };
+    static final String[] LISTS = { "noi", "leila", "top", "kiss", "zu", "yt100", "noutati", "hituri", "dance", "rock", "radio" };
     static String[] ours(String k) { for (String[] o : OURS) if (o[0].equals(k)) return o; return null; }
     volatile String radioOf = null;             // the song Radio was made from (its video id)
     String plLink(String k) {
