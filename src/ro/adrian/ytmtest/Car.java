@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.19.0";
+    static final String V = "1.19.1";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1245,11 +1245,23 @@ public class Car extends Service {
         }
         List<String[]> got = new ArrayList<>(), o = new ArrayList<>();
         if (ids.isEmpty()) return o;
-        org.json.JSONObject b = ctx();
-        b.put("videoIds", new org.json.JSONArray(ids));
-        collectPanel(new org.json.JSONObject(http("POST", INNER + "music/get_queue?prettyPrint=false", b.toString())), got);
+        queueNames(new ArrayList<>(ids), got);
         for (String id : ids) for (String[] x : got) if (x[0].equals(id)) o.add(new String[] { x[2], x[1], id });
         return o;
+    }
+    /** 1.19.0: one video gone (deleted, private) and YouTube refuses the whole get_queue (403): halves, down to the one left out */
+    void queueNames(List<String> ids, List<String[]> got) throws Exception {
+        if (ids.isEmpty()) return;
+        try {
+            org.json.JSONObject b = ctx();
+            b.put("videoIds", new org.json.JSONArray(ids));
+            collectPanel(new org.json.JSONObject(http("POST", INNER + "music/get_queue?prettyPrint=false", b.toString())), got);
+        } catch (Exception e) {
+            if (ids.size() == 1) { w("! Radio ZU: un videoclip nu mai e pe YouTube, sarit"); return; }
+            int h = ids.size() / 2;
+            queueNames(new ArrayList<>(ids.subList(0, h)), got);
+            queueNames(new ArrayList<>(ids.subList(h, ids.size())), got);
+        }
     }
     String chartSong(String artist, String title) throws Exception {
         for (String only : new String[] { "EgWKAQIIAWoKEAkQBRAKEAMQBA==", "EgWKAQIQAWoKEAkQBRAKEAMQBA==" }) {   // songs, then videos
