@@ -1146,7 +1146,7 @@ public class Car extends Service {
     }
 
     Pl plLoad(String k) throws Exception {
-        String id = listIdOf(plLink(k));
+        String id = isChart(k) ? plLink(k) : listIdOf(plLink(k));   // (1.19.0: a chart's own id, whatever its length)
         if (id == null) throw new Exception("radio".equals(k) ? "porneste intai o melodie" : "playlist-ul " + plName(k) + " nu e setat pe telefon");
         Pl p;
         for (int t = 0; t < 150; t++) {   // another thread is reading it: wait for it (at most 15 s)
@@ -1696,7 +1696,8 @@ public class Car extends Service {
         org.json.JSONObject nw = st.optJSONObject("now");
         if (nw != null && inOf(nw.optString("id", null)) != 0) nw.put("in", inOf(nw.optString("id", null)));
         org.json.JSONArray lists = new org.json.JSONArray();
-        for (String k : LISTS) if ("radio".equals(k) || listIdOf(plLink(k)) != null) lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", "noi".equals(k) || "leila".equals(k) ? listIdOf(plLink(k)) : null));   // (only the user's own lists have an id: songs are added to them)   // (id: 1.0.3)
+        for (String k : LISTS) if ("radio".equals(k) || isChart(k) || listIdOf(plLink(k)) != null)   // (1.19.0: chart-kiss / chart-zu are too short for listIdOf: they were not sent)
+            lists.put(new org.json.JSONObject().put("k", k).put("name", plName(k)).put("id", "noi".equals(k) || "leila".equals(k) ? listIdOf(plLink(k)) : null));   // (only the user's own lists have an id: songs are added to them)   // (id: 1.0.3)
         st.put("lists", lists);
         String ok = plOpen;
         if (ok != null) {
