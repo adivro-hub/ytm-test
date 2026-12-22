@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.16.0";
+    static final String V = "1.17.0";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1093,14 +1093,16 @@ public class Car extends Service {
     // like the song that plays
     static final String[][] OURS = {
         { "top", "Top 40", "chart-kiss-profm-zu" },                                // three radio stations' charts in one (Charts.java)
+        { "kiss", "Kiss FM", "chart-kiss" },                                       // 1.17.0: each station's own chart (Road's tabs)
+        { "zu", "Radio ZU", "chart-zu" },
         { "noutati", "Noutati", "RDCLAK5uy_k5n4srrEB1wgvIjPNTXS9G1ufE9WQxhnA" },   // RELEASED
         { "hituri", "Hituri", "RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs" },     // The Hit List
         { "dance", "Dance", "RDCLAK5uy_kLWIr9gv1XLlPbaDS965-Db4TrBoUTxQ8" },       // Chroma: Today's Dance Hits
         { "rock", "Rock", "RDCLAK5uy_k5vcGRXixxemtzK1eKDS7BeHys7mvYOdk" },         // Maximum Decibels: Today's Rock Hits
     };
-    static boolean isChart(String k) { return "top".equals(k); }
+    static boolean isChart(String k) { return "top".equals(k) || "kiss".equals(k) || "zu".equals(k); }
     static final long OURS_MS = 6 * 3600000L;   // read again after
-    static final String[] LISTS = { "noi", "leila", "top", "noutati", "hituri", "dance", "rock", "radio" };
+    static final String[] LISTS = { "noi", "leila", "top", "kiss", "zu", "noutati", "hituri", "dance", "rock", "radio" };
     static String[] ours(String k) { for (String[] o : OURS) if (o[0].equals(k)) return o; return null; }
     volatile String radioOf = null;             // the song Radio was made from (its video id)
     String plLink(String k) {
@@ -1158,7 +1160,7 @@ public class Car extends Service {
         }
         try {
             org.json.JSONObject b = ctx();
-            List<String> ids = isChart(k) ? chartIds() : null;
+            List<String> ids = isChart(k) ? chartIds(k) : null;
             String list = ids == null ? id : null;
             if (ids != null) try { list = Charts.tempList(ids); } catch (Exception e) { w("! coada " + p.name + ": " + e); }
             p.list = list;
@@ -1187,11 +1189,15 @@ public class Car extends Service {
     }
 
     /** The stations' chart as video ids. A song without a video is looked for once, then kept (the charts change weekly). */
-    List<String> chartIds() throws Exception {
+    List<String> chartIds(String k) throws Exception {
         List<List<String[]>> charts = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
         String read = "";
-        for (String who : new String[] { "Kiss", "ProFM", "ZU" }) {   // (a station that cannot be read: the others count)
+        // 1.17.0: Kiss FM or Radio ZU alone (their own order), or the three in one (Top 40)
+        final String[] whos = "kiss".equals(k) ? new String[] { "Kiss" } : "zu".equals(k) ? new String[] { "ZU" } : new String[] { "Kiss", "ProFM", "ZU" };
+        final boolean top40 = "top".equals(k);
+        final String key = top40 ? "topIds" : k + "Ids";
+        for (String who : whos) {   // (a station that cannot be read: the others count)
             List<String[]> l = new ArrayList<>();
             try { l = "Kiss".equals(who) ? Charts.kiss(http("GET", Charts.KISS, null)) : "ProFM".equals(who) ? Charts.profm(http("GET", Charts.PROFM, null)) : zuSongs(); }
             catch (Exception e) { w("! topul " + who + ": " + e); }
@@ -1200,7 +1206,7 @@ public class Car extends Service {
         }
         final List<Charts.Song> top = Charts.merge(charts, weights, 40);
         if (top.isEmpty()) throw new Exception("topurile nu au putut fi citite");
-        final org.json.JSONObject was = new org.json.JSONObject(prefs().getString("topIds", "{}")), now = new org.json.JSONObject();
+        final org.json.JSONObject was = new org.json.JSONObject(prefs().getString(key, "{}")), now = new org.json.JSONObject();
         java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(5);
         final String[] ids = new String[top.size()];
         for (int i = 0; i < ids.length; i++) {
@@ -1219,9 +1225,10 @@ public class Car extends Service {
             if (top.get(i).id == null) now.put(top.get(i).artist + "|" + top.get(i).title, id);
         }
         // 1.11.0: what was read, for the phone's "Reîmprospătează Top 40" row (a station read as 0: its page changed)
-        prefs().edit().putString("topIds", now.toString()).putString("topInfo", read + " · " + o.size() + " din " + top.size() + " găsite")
+        if (top40) prefs().edit().putString("topIds", now.toString()).putString("topInfo", read + " · " + o.size() + " din " + top.size() + " găsite")
             .putLong("topAt", System.currentTimeMillis()).apply();
-        w("Top 40: " + read + "; " + o.size() + " din " + top.size() + " gasite");
+        else prefs().edit().putString(key, now.toString()).apply();
+        w(plName(k) + ": " + read + "; " + o.size() + " din " + top.size() + " gasite");
         if (o.isEmpty()) throw new Exception("piesele din top nu au fost gasite");
         return new ArrayList<>(o);
     }
