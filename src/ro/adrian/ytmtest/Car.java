@@ -38,7 +38,7 @@ import java.util.Locale;
  *   {"typed":{"id","cancel":true}}; {"cmd":"ask_end","id"}: the car took the field back. The text is never logged.
  */
 public class Car extends Service {
-    static final String V = "1.19.2";
+    static final String V = "1.19.3";
     static final int CAR_PORT = 8766, TUNNEL_PORT = 2222;
     static final String CAR_WIFI = "172.16.222.97";   // the head unit on its own Wi-Fi
     static final String YTM = "com.google.android.apps.youtube.music";
@@ -1209,7 +1209,7 @@ public class Car extends Service {
         final List<Charts.Song> top = Charts.merge(charts, weights, 40);
         if (top.isEmpty()) throw new Exception("topurile nu au putut fi citite");
         final org.json.JSONObject was = new org.json.JSONObject(prefs().getString(key, "{}")), now = new org.json.JSONObject();
-        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(5);
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(2);   // (1.19.3: 2 searches at once, not 5: YouTube refused the bursts)
         final String[] ids = new String[top.size()];
         for (int i = 0; i < ids.length; i++) {
             final int at = i;
@@ -1218,7 +1218,7 @@ public class Car extends Service {
             if (ids[i] == null) ex.execute(new Runnable() { public void run() { try { ids[at] = chartSong(s.artist, s.title); } catch (Exception e) { w("! Top 40, cautarea: " + e); } } });
         }
         ex.shutdown();
-        ex.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS);
+        ex.awaitTermination(75, java.util.concurrent.TimeUnit.SECONDS);
         java.util.LinkedHashSet<String> o = new java.util.LinkedHashSet<>();
         for (int i = 0; i < ids.length; i++) {
             String id = ids[i];
@@ -1264,6 +1264,15 @@ public class Car extends Service {
         }
     }
     String chartSong(String artist, String title) throws Exception {
+        try { return chartSong1(artist, title); }
+        catch (Exception e) {
+            if (!String.valueOf(e.getMessage()).contains("403")) throw e;
+            visitor = null; Thread.sleep(1500 + (long) (Math.random() * 1500));   // (1.19.3: a 403: a new visitor id, once more)
+            return chartSong1(artist, title);
+        }
+    }
+    String chartSong1(String artist, String title) throws Exception {
+        ensureVisitor();
         for (String only : new String[] { "EgWKAQIIAWoKEAkQBRAKEAMQBA==", "EgWKAQIQAWoKEAkQBRAKEAMQBA==" }) {   // songs, then videos
             org.json.JSONObject b = ctx();
             b.put("query", Charts.query(artist, title));
@@ -1754,7 +1763,18 @@ public class Car extends Service {
         c.put("clientVersion", "1.20241211.01.00");
         c.put("hl", "en");
         c.put("gl", "RO");
+        if (visitor != null) c.put("visitorData", visitor);   // (1.19.3: as a browser: YouTube refused the phone's anonymous searches, 403)
         return new org.json.JSONObject().put("context", new org.json.JSONObject().put("client", c));
+    }
+    static volatile String visitor = null;
+    /** 1.19.3: a visitor id from YouTube Music (visitor_id), once; searches carry it as a browser's do */
+    static void ensureVisitor() {
+        if (visitor != null) return;
+        try {
+            String r = http("POST", INNER + "visitor_id?prettyPrint=false", ctx().toString());
+            String v = new org.json.JSONObject(r).getJSONObject("responseContext").optString("visitorData", "");
+            if (!v.isEmpty()) visitor = v;
+        } catch (Exception e) { /* searched without one, as before */ }
     }
 
     static String runs(org.json.JSONObject t) {
@@ -1802,13 +1822,14 @@ public class Car extends Service {
         } finally { c.disconnect(); }
     }
     static String http(String method, String url, String body) throws Exception {
+        if (url.startsWith(INNER + "search?")) ensureVisitor();   // (1.19.3: every search with a visitor id, the header at least)
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);
         // (1.19.2: Shazam answers 405 to a full Chrome User-Agent from a client that is not Chrome, 200 to a plain one)
         c.setRequestProperty("User-Agent", url.contains("shazam.com/") ? "Mozilla/5.0" : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
-        if (url.startsWith(INNER)) { c.setRequestProperty("Origin", "https://music.youtube.com"); c.setRequestProperty("Referer", "https://music.youtube.com/"); }
+        if (url.startsWith(INNER)) { c.setRequestProperty("Origin", "https://music.youtube.com"); c.setRequestProperty("Referer", "https://music.youtube.com/"); if (visitor != null) c.setRequestProperty("X-Goog-Visitor-Id", visitor); }
         if (body != null) {
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
